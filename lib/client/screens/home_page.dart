@@ -1,0 +1,303 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../app/theme.dart';
+import '../data/client_models.dart';
+import '../data/client_repository.dart';
+import 'client_widgets.dart';
+import 'header.dart';
+import 'inbox_section.dart';
+import 'open_link.dart';
+import 'orders_section.dart';
+import 'side_panel.dart';
+
+/// The client dashboard: header, My orders and the inbox on the left, the
+/// client's numbers and help on the right.
+class HomePage extends StatefulWidget {
+  const HomePage({
+    required this.user,
+    required this.repository,
+    required this.onLogOut,
+    super.key,
+  });
+
+  final ClientUser user;
+  final ClientRepository repository;
+  final Future<void> Function() onLogOut;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  List<ServiceOrder> _orders = const [];
+  List<ClientChat> _chats = const [];
+  List<ChatOffer> _offers = const [];
+  List<ClientNotice> _notices = const [];
+  List<ClientService> _services = fallbackServices;
+  bool _ordersLoaded = false;
+  String? _chat;
+  final _draft = ValueNotifier<String?>(null);
+  final _inboxKey = GlobalKey();
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    final repository = widget.repository;
+    void quiet(Object _) {}
+    _subscriptions
+      ..add(
+        repository.orders().listen(
+          (orders) => setState(() {
+            _orders = orders;
+            _ordersLoaded = true;
+          }),
+          onError: (Object _) => setState(() => _ordersLoaded = true),
+        ),
+      )
+      ..add(
+        repository.chats().listen(
+          (chats) => setState(() => _chats = chats),
+          onError: quiet,
+        ),
+      )
+      ..add(
+        repository.offers().listen(
+          (offers) => setState(() => _offers = offers),
+          onError: quiet,
+        ),
+      )
+      ..add(
+        repository.notices().listen(
+          (notices) => setState(() => _notices = notices),
+          onError: quiet,
+        ),
+      )
+      ..add(
+        repository.services().listen(
+          (services) => setState(() {
+            if (services.isNotEmpty) _services = services;
+          }),
+          onError: quiet,
+        ),
+      );
+  }
+
+  @override
+  void dispose() {
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    _draft.dispose();
+    super.dispose();
+  }
+
+  void _openInbox({String? chat, String? draft}) {
+    if (chat != null && chat.isNotEmpty) setState(() => _chat = chat);
+    if (draft != null) _draft.value = draft;
+    final target = _inboxKey.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOutCubic,
+        alignment: 0.1,
+      );
+    }
+  }
+
+  Future<void> _openNotice(ClientNotice notice) async {
+    if (!notice.read) {
+      unawaited(widget.repository.markNoticeRead(notice).catchError((_) {}));
+    }
+    if (notice.conversationId.isNotEmpty) {
+      _openInbox(chat: notice.conversationId);
+    }
+  }
+
+  void _askAboutOrder(ServiceOrder order) {
+    final chat = _chats
+        .where((c) => c.id == order.conversationId || c.orderId == order.id)
+        .firstOrNull;
+    _openInbox(
+      chat: chat?.id,
+      draft:
+          'Hi! A question about my ${order.serviceTitle} order '
+          '(${order.number}): ',
+    );
+  }
+
+  Future<void> _showService(ClientService service) async {
+    final ask = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ServiceDialog(service: service),
+    );
+    if (ask == true) {
+      _openInbox(draft: "Hi! I'd like to know more about ${service.title}. ");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 1100;
+    final offers = {for (final offer in _offers) offer.id: offer};
+    final orders = OrdersSection(
+      orders: _orders,
+      loaded: _ordersLoaded,
+      onAsk: _askAboutOrder,
+    );
+    Widget inbox({double? height}) => KeyedSubtree(
+      key: _inboxKey,
+      child: InboxSection(
+        height: height,
+        chats: _chats,
+        selected: _chat,
+        offers: offers,
+        repository: widget.repository,
+        onSelect: (id) => setState(() => _chat = id),
+        draft: _draft,
+      ),
+    );
+    final side = SidePanel(
+      user: widget.user,
+      orders: _orders,
+      chats: _chats,
+      services: _services,
+      onService: _showService,
+    );
+    return Scaffold(
+      body: Column(
+        children: [
+          ClientHeader(
+            user: widget.user,
+            services: _services,
+            notices: _notices,
+            onService: _showService,
+            onLink: (link) => openLink(link.url),
+            onNotice: _openNotice,
+            onLogOut: widget.onLogOut,
+          ),
+          Expanded(
+            child: wide
+                // One page: no scrolling. Orders fold into one line and the
+                // inbox takes the rest of the height.
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1280),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  orders,
+                                  const SizedBox(height: 16),
+                                  Expanded(child: inbox()),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            SizedBox(
+                              width: 340,
+                              child: SingleChildScrollView(child: side),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: width >= 700 ? 28 : 12,
+                      vertical: 20,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        orders,
+                        const SizedBox(height: 16),
+                        inbox(height: 560),
+                        const SizedBox(height: 16),
+                        side,
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServiceDialog extends StatelessWidget {
+  const _ServiceDialog({required this.service});
+
+  final ClientService service;
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    key: ValueKey('service-dialog-${service.id}'),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ServiceThumb(
+              serviceId: service.id,
+              label: service.title,
+              size: 120,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              service.title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
+            ),
+            if (service.specialistName.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Your specialist: ${service.specialistName}',
+                style: const TextStyle(color: ClicksoneColors.mutedText),
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Tell the Clicks Team what you need. They will reply in your '
+              'inbox and can send you a custom offer.',
+              textAlign: TextAlign.center,
+              style: TextStyle(height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Close'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('service-ask'),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Ask about it'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

@@ -1,0 +1,13 @@
+# Used by Apache/LiteSpeed hosts such as Hostinger. Applies to this folder only.
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  # The dashboard uses #/ addresses, so it needs no rewrites. This also keeps
+  # the website's own rewrite rules out of this folder.
+  RewriteEngine Off
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Flutter's file names stay the same between builds: check for a new version.
+  Header set Cache-Control "no-cache"
+</IfModule>

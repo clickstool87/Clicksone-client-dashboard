@@ -1,0 +1,271 @@
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../features/messages/data/chat_attachments.dart';
+import 'client_models.dart';
+
+/// Everything the client dashboard reads and changes, on the same Firestore
+/// data as the Clicksone app and the CSR dashboard.
+abstract class ClientRepository {
+  Stream<List<ServiceOrder>> orders();
+
+  /// The client's chats with the Clicks Team, latest first.
+  Stream<List<ClientChat>> chats();
+  Stream<List<ClientMessage>> messages(String chatId);
+  Stream<List<ChatOffer>> offers();
+  Stream<List<ClientNotice>> notices();
+  Stream<List<ClientService>> services();
+
+  /// Sends [text] in [chatId], or starts the chat with the Clicks Team when
+  /// there is none yet. Returns the chat's id.
+  Future<String> send(String? chatId, String text);
+
+  Future<String> sendAttachment(
+    String? chatId, {
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    required bool isImage,
+  });
+
+  Future<Uint8List> attachmentBytes(String chatId, MessageAttachment file);
+
+  /// The client's own reaction on a message (null removes it).
+  Future<void> react(String chatId, String messageId, String? emoji);
+
+  /// The client has read the chat.
+  Future<void> markRead(String chatId);
+
+  /// Shows "Typing..." to the team for a few seconds.
+  Future<void> typing(String chatId);
+
+  /// Accepts or declines an open offer.
+  Future<void> answerOffer(ChatOffer offer, {required bool accept});
+
+  Future<void> markNoticeRead(ClientNotice notice);
+
+  /// The signed-in client's id.
+  String get userId;
+}
+
+class FirestoreClientRepository implements ClientRepository {
+  FirestoreClientRepository(this.db, this.userId)
+    : _files = FirestoreAttachmentStore(db);
+
+  final FirebaseFirestore db;
+  @override
+  final String userId;
+  final FirestoreAttachmentStore _files;
+  DateTime? _lastTyping;
+
+  CollectionReference<Map<String, dynamic>> get _chats =>
+      db.collection('conversations');
+
+  @override
+  Stream<List<ServiceOrder>> orders() => db
+      .collection('orders')
+      .where('userId', isEqualTo: userId)
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            ServiceOrder.fromMap(doc.id, doc.data()),
+        ]..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+      );
+
+  @override
+  Stream<List<ClientChat>> chats() => _chats
+      .where('userId', isEqualTo: userId)
+      .snapshots()
+      .map(
+        (snapshot) =>
+            [
+              for (final doc in snapshot.docs)
+                ClientChat.fromMap(doc.id, doc.data()),
+            ]..sort(
+              (a, b) => (b.lastMessageAt ?? DateTime(2000)).compareTo(
+                a.lastMessageAt ?? DateTime(2000),
+              ),
+            ),
+      );
+
+  @override
+  Stream<List<ClientMessage>> messages(String chatId) => _chats
+      .doc(chatId)
+      .collection('messages')
+      .orderBy('createdAt')
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            ClientMessage.fromMap(doc.id, doc.data()),
+        ],
+      );
+
+  @override
+  Stream<List<ChatOffer>> offers() => db
+      .collection('offers')
+      .where('userId', isEqualTo: userId)
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            ChatOffer.fromMap(doc.id, doc.data()),
+        ],
+      );
+
+  @override
+  Stream<List<ClientNotice>> notices() => db
+      .collection('users')
+      .doc(userId)
+      .collection('notifications')
+      .orderBy('createdAt', descending: true)
+      .limit(50)
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            ClientNotice.fromMap(doc.id, doc.data()),
+        ],
+      );
+
+  @override
+  Stream<List<ClientService>> services() =>
+      db.collection('services').snapshots().map((snapshot) {
+        final list = [
+          for (final doc in snapshot.docs)
+            if (doc.data()['active'] != false)
+              (
+                order: (doc.data()['sortOrder'] as num?)?.toInt() ?? 999,
+                service: ClientService(
+                  id: doc.id,
+                  title: doc.data()['title'] as String? ?? doc.id,
+                  specialistName: doc.data()['specialistName'] as String? ?? '',
+                ),
+              ),
+        ]..sort((a, b) => a.order.compareTo(b.order));
+        return [for (final item in list) item.service];
+      });
+
+  /// The chat to write in: [chatId], or a new chat with the Clicks Team.
+  Future<String> _chatFor(String? chatId, String firstText) async {
+    if (chatId != null) return chatId;
+    final ref = _chats.doc();
+    await ref.set({
+      'userId': userId,
+      'title': 'Clicks Team',
+      'lastMessage': firstText,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'lastSenderRole': 'customer',
+      'unreadForUser': 0,
+      'unreadForTeam': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  Future<void> _post(
+    String chatId, {
+    required String text,
+    required String preview,
+    MessageAttachment? attachment,
+  }) async {
+    final ref = _chats.doc(chatId);
+    await ref.collection('messages').add({
+      'senderId': userId,
+      'senderRole': 'customer',
+      'text': text,
+      'attachment': ?attachment?.toMap(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await ref.update({
+      'lastMessage': preview,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'lastSenderRole': 'customer',
+      'unreadForUser': 0,
+      'unreadForTeam': FieldValue.increment(1),
+    });
+  }
+
+  @override
+  Future<String> send(String? chatId, String text) async {
+    final body = text.trim();
+    final id = await _chatFor(chatId, body);
+    await _post(id, text: body, preview: body);
+    return id;
+  }
+
+  @override
+  Future<String> sendAttachment(
+    String? chatId, {
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    required bool isImage,
+  }) async {
+    final preview = isImage ? 'Sent a photo' : 'Sent a file: $name';
+    final id = await _chatFor(chatId, preview);
+    final (fileId, parts) = await _files.save(id, userId, bytes);
+    final attachment = MessageAttachment(
+      id: fileId,
+      name: name.length > 120 ? name.substring(name.length - 120) : name,
+      mime: mime,
+      size: bytes.length,
+      parts: parts,
+      isImage: isImage,
+    );
+    await _post(
+      id,
+      text: attachment.fallbackText,
+      preview: preview,
+      attachment: attachment,
+    );
+    return id;
+  }
+
+  @override
+  Future<Uint8List> attachmentBytes(String chatId, MessageAttachment file) =>
+      _files.load(chatId, file);
+
+  @override
+  Future<void> react(String chatId, String messageId, String? emoji) => _chats
+      .doc(chatId)
+      .collection('messages')
+      .doc(messageId)
+      .update({'reactions.$userId': emoji ?? FieldValue.delete()});
+
+  @override
+  Future<void> markRead(String chatId) =>
+      _chats.doc(chatId).update({'unreadForUser': 0});
+
+  @override
+  Future<void> typing(String chatId) async {
+    final last = _lastTyping;
+    if (last != null && DateTime.now().difference(last).inSeconds < 3) return;
+    _lastTyping = DateTime.now();
+    try {
+      await _chats.doc(chatId).update({
+        'customerTypingAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException {
+      // Typing is only a nicety.
+    }
+  }
+
+  @override
+  Future<void> answerOffer(ChatOffer offer, {required bool accept}) =>
+      db.collection('offers').doc(offer.id).update({
+        'status': accept ? 'accepted' : 'declined',
+        'respondedAt': FieldValue.serverTimestamp(),
+        'teamSeen': false,
+      });
+
+  @override
+  Future<void> markNoticeRead(ClientNotice notice) => db
+      .collection('users')
+      .doc(userId)
+      .collection('notifications')
+      .doc(notice.id)
+      .update({'read': true});
+}

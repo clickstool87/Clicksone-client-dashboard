@@ -1,0 +1,34 @@
+name: clicksone_client_dashboard
+description: "Clicksone client dashboard: the web app for clients who come from the website."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  cloud_firestore: 7.1.0
+  file_picker: ^11.0.3
+  firebase_auth: ^7.0.1
+  firebase_core: ^5.1.0
+  flutter:
+    sdk: flutter
+  image_picker: ^1.2.4
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  fake_cloud_firestore: ^4.5.0
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/
+    - assets/characters/
+  # Phosphor Icons Fill, open source (MIT, see assets/fonts/phosphor/LICENSE).
+  fonts:
+    - family: PhosphorFill
+      fonts:
+        - asset: assets/fonts/phosphor/Phosphor-Fill.ttf

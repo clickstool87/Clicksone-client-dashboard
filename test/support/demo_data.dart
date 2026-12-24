@@ -1,0 +1,288 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:clicksone_client_dashboard/client/data/client_auth.dart';
+import 'package:clicksone_client_dashboard/client/data/client_models.dart';
+import 'package:clicksone_client_dashboard/client/data/client_repository.dart';
+
+/// Sample data for tests only (the dashboard itself always uses the live
+/// Firestore data). Changes stay in memory.
+class DemoClientRepository implements ClientRepository {
+  DemoClientRepository({DateTime? now}) : _now = now ?? DateTime.now() {
+    _seed();
+  }
+
+  final DateTime _now;
+  final _orders = <ServiceOrder>[];
+  final _chats = <ClientChat>[];
+  final _messages = <String, List<ClientMessage>>{};
+  final _offers = <ChatOffer>[];
+  final _notices = <ClientNotice>[];
+  final _files = <String, Uint8List>{};
+  final _changed = StreamController<void>.broadcast();
+  final answered = <String, bool>{};
+
+  @override
+  String get userId => 'client-1';
+
+  Stream<T> _watch<T>(T Function() read) async* {
+    yield read();
+    yield* _changed.stream.map((_) => read());
+  }
+
+  @override
+  Stream<List<ServiceOrder>> orders() => _watch(() => List.of(_orders));
+
+  @override
+  Stream<List<ClientChat>> chats() => _watch(() => List.of(_chats));
+
+  @override
+  Stream<List<ClientMessage>> messages(String chatId) =>
+      _watch(() => List.of(_messages[chatId] ?? const <ClientMessage>[]));
+
+  @override
+  Stream<List<ChatOffer>> offers() => _watch(() => List.of(_offers));
+
+  @override
+  Stream<List<ClientNotice>> notices() => _watch(() => List.of(_notices));
+
+  @override
+  Stream<List<ClientService>> services() => _watch(() => fallbackServices);
+
+  String _ensureChat(String? chatId) {
+    if (chatId != null) return chatId;
+    const id = 'new-chat';
+    _chats.insert(
+      0,
+      ClientChat(id: id, title: 'Clicks Team', lastMessageAt: DateTime.now()),
+    );
+    return id;
+  }
+
+  @override
+  Future<String> send(String? chatId, String text) async {
+    final id = _ensureChat(chatId);
+    final list = _messages.putIfAbsent(id, () => []);
+    list.add(
+      ClientMessage(
+        id: 'm${list.length}',
+        text: text.trim(),
+        fromTeam: false,
+        at: DateTime.now(),
+      ),
+    );
+    _changed.add(null);
+    return id;
+  }
+
+  @override
+  Future<String> sendAttachment(
+    String? chatId, {
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    required bool isImage,
+  }) async {
+    final id = _ensureChat(chatId);
+    final fileId = 'f${_files.length}';
+    _files[fileId] = bytes;
+    final list = _messages.putIfAbsent(id, () => []);
+    final file = MessageAttachment(
+      id: fileId,
+      name: name,
+      mime: mime,
+      size: bytes.length,
+      parts: 1,
+      isImage: isImage,
+    );
+    list.add(
+      ClientMessage(
+        id: 'm${list.length}',
+        text: file.fallbackText,
+        fromTeam: false,
+        at: DateTime.now(),
+        attachment: file,
+      ),
+    );
+    _changed.add(null);
+    return id;
+  }
+
+  @override
+  Future<Uint8List> attachmentBytes(
+    String chatId,
+    MessageAttachment file,
+  ) async => _files[file.id] ?? Uint8List(0);
+
+  @override
+  Future<void> react(String chatId, String messageId, String? emoji) async {}
+
+  @override
+  Future<void> markRead(String chatId) async {
+    final i = _chats.indexWhere((c) => c.id == chatId);
+    if (i < 0 || _chats[i].unreadForUser == 0) return;
+    final old = _chats[i];
+    _chats[i] = ClientChat(
+      id: old.id,
+      title: old.title,
+      orderId: old.orderId,
+      lastMessage: old.lastMessage,
+      lastMessageAt: old.lastMessageAt,
+    );
+    _changed.add(null);
+  }
+
+  @override
+  Future<void> typing(String chatId) async {}
+
+  @override
+  Future<void> answerOffer(ChatOffer offer, {required bool accept}) async {
+    answered[offer.id] = accept;
+    final i = _offers.indexWhere((o) => o.id == offer.id);
+    _offers[i] = offer.copyWith(
+      status: accept ? OfferStatus.accepted : OfferStatus.declined,
+      teamSeen: false,
+      at: DateTime.now(),
+    );
+    _changed.add(null);
+  }
+
+  @override
+  Future<void> markNoticeRead(ClientNotice notice) async {
+    final i = _notices.indexWhere((n) => n.id == notice.id);
+    _notices[i] = ClientNotice(
+      id: notice.id,
+      title: notice.title,
+      body: notice.body,
+      at: notice.at,
+      type: notice.type,
+      read: true,
+      conversationId: notice.conversationId,
+    );
+    _changed.add(null);
+  }
+
+  void _seed() {
+    _orders.addAll([
+      ServiceOrder(
+        id: 'order-a1b2c3',
+        serviceId: 'website-design',
+        serviceTitle: 'Website & Web Design',
+        specialistName: 'Aksel',
+        packageId: 'standard',
+        packageName: 'Standard',
+        packageDetails: '5 pages',
+        price: 300,
+        deliveryTime: '7 days',
+        requirements: '',
+        status: OrderStatus.inProgress,
+        createdAt: _now.subtract(const Duration(days: 2)),
+        conversationId: 'chat-1',
+      ),
+      ServiceOrder(
+        id: 'order-d4e5f6',
+        serviceId: 'branding-identity',
+        serviceTitle: 'Branding & Brand Identity',
+        specialistName: 'Icon',
+        packageId: 'basic',
+        packageName: 'Basic',
+        packageDetails: 'Logo',
+        price: 80,
+        deliveryTime: '3 days',
+        requirements: '',
+        status: OrderStatus.completed,
+        createdAt: _now.subtract(const Duration(days: 20)),
+      ),
+    ]);
+    _chats.add(
+      ClientChat(
+        id: 'chat-1',
+        title: 'Website & Web Design: Standard',
+        orderId: 'order-a1b2c3',
+        lastMessage: 'Sent you a custom offer',
+        lastMessageAt: _now.subtract(const Duration(minutes: 5)),
+        unreadForUser: 2,
+      ),
+    );
+    _messages['chat-1'] = [
+      ClientMessage(
+        id: 'm0',
+        text: 'Hi! I need a website for my bakery.',
+        fromTeam: false,
+        at: _now.subtract(const Duration(hours: 2)),
+      ),
+      ClientMessage(
+        id: 'm1',
+        text: 'Lovely! Aksel will start on your homepage today.',
+        fromTeam: true,
+        at: _now.subtract(const Duration(hours: 1)),
+      ),
+      ClientMessage(
+        id: 'm2',
+        text: 'Custom offer: Presentation Design (\$15)',
+        fromTeam: true,
+        at: _now.subtract(const Duration(minutes: 5)),
+        offerId: 'offer-1',
+      ),
+    ];
+    _offers.add(
+      ChatOffer(
+        id: 'offer-1',
+        userId: userId,
+        conversationId: 'chat-1',
+        serviceId: 'presentation-design',
+        serviceTitle: 'Presentation Design',
+        description: 'A 10-slide pitch deck with animations.',
+        price: 15,
+        deliveryDays: 2,
+        includes: const ['Source file'],
+        status: OfferStatus.pending,
+        createdAt: _now.subtract(const Duration(minutes: 5)),
+      ),
+    );
+    _notices.add(
+      ClientNotice(
+        id: 'n1',
+        title: 'New custom offer from Clicks Team',
+        body: 'Sent you a custom offer',
+        at: _now.subtract(const Duration(minutes: 5)),
+        type: 'message',
+        conversationId: 'chat-1',
+      ),
+    );
+  }
+}
+
+/// For tests: logs in anyone as a sample client.
+class DemoClientAuth implements ClientAuth {
+  DemoClientAuth({this.loggedIn = false});
+
+  bool loggedIn;
+
+  static const user = ClientUser(
+    uid: 'client-1',
+    email: 'sara@example.com',
+    name: 'Sara Malik',
+  );
+
+  @override
+  Future<ClientUser?> current() async => loggedIn ? user : null;
+
+  @override
+  Future<ClientUser> logIn(String email, String password) async {
+    loggedIn = true;
+    return user;
+  }
+
+  @override
+  Future<ClientUser> logInWithGoogle() async {
+    loggedIn = true;
+    return user;
+  }
+
+  @override
+  Future<void> resetPassword(String email) async {}
+
+  @override
+  Future<void> logOut() async => loggedIn = false;
+}

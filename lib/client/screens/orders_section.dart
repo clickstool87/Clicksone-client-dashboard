@@ -1,0 +1,473 @@
+import 'package:flutter/material.dart';
+
+import '../../app/theme.dart';
+import '../data/client_models.dart';
+import 'client_widgets.dart';
+
+/// Which orders "My orders" shows.
+enum OrderFilter {
+  active('Active'),
+  all('All orders'),
+  delivered('Delivered'),
+  completed('Completed'),
+  cancelled('Cancelled');
+
+  const OrderFilter(this.label);
+
+  final String label;
+
+  bool shows(ServiceOrder order) => switch (this) {
+    OrderFilter.all => true,
+    OrderFilter.active =>
+      order.status == OrderStatus.pending ||
+          order.status == OrderStatus.inProgress,
+    OrderFilter.delivered => order.status == OrderStatus.delivered,
+    OrderFilter.completed => order.status == OrderStatus.completed,
+    OrderFilter.cancelled => order.status == OrderStatus.cancelled,
+  };
+}
+
+/// "My orders": a filter and the client's orders with their status, due date
+/// and price.
+class OrdersSection extends StatefulWidget {
+  const OrdersSection({
+    required this.orders,
+    required this.loaded,
+    required this.onAsk,
+    super.key,
+  });
+
+  final List<ServiceOrder> orders;
+  final bool loaded;
+
+  /// Opens the chat about an order.
+  final ValueChanged<ServiceOrder> onAsk;
+
+  @override
+  State<OrdersSection> createState() => _OrdersSectionState();
+}
+
+class _OrdersSectionState extends State<OrdersSection> {
+  OrderFilter _filter = OrderFilter.active;
+
+  /// Closed: one line, so the inbox below has the room. Open: the list.
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final order in widget.orders)
+        if (_filter.shows(order)) order,
+    ];
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final active = widget.orders.where(OrderFilter.active.shows).length;
+    final summary = !widget.loaded
+        ? 'Loading your orders...'
+        : widget.orders.isEmpty
+        ? 'No orders yet'
+        : '$active active · ${widget.orders.length} in total';
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('orders-toggle'),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: ClicksoneColors.purpleSoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.receipt_long_outlined,
+                      color: ClicksoneColors.purple,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'My orders',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          summary,
+                          key: const ValueKey('orders-summary'),
+                          style: const TextStyle(
+                            color: ClicksoneColors.mutedText,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_open)
+                    _FilterMenu(
+                      value: _filter,
+                      counts: {
+                        for (final filter in OrderFilter.values)
+                          filter: widget.orders.where(filter.shows).length,
+                      },
+                      onChanged: (filter) => setState(() => _filter = filter),
+                    ),
+                  const SizedBox(width: 6),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !_open
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: !widget.loaded
+                          ? const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          : shown.isEmpty
+                          ? _Empty(
+                              text: widget.orders.isEmpty
+                                  ? 'You have no orders yet. Ask the Clicks '
+                                        'Team in the inbox about what you need.'
+                                  : 'No ${_filter.label.toLowerCase()} orders.',
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (wide) const _HeaderRow(),
+                                Flexible(
+                                  child: ListView(
+                                    shrinkWrap: true,
+                                    children: [
+                                      for (final order in shown)
+                                        wide
+                                            ? _OrderRow(
+                                                order: order,
+                                                onAsk: () =>
+                                                    widget.onAsk(order),
+                                              )
+                                            : _OrderCard(
+                                                order: order,
+                                                onAsk: () =>
+                                                    widget.onAsk(order),
+                                              ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterMenu extends StatelessWidget {
+  const _FilterMenu({
+    required this.value,
+    required this.counts,
+    required this.onChanged,
+  });
+
+  final OrderFilter value;
+  final Map<OrderFilter, int> counts;
+  final ValueChanged<OrderFilter> onChanged;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<OrderFilter>(
+    key: const ValueKey('orders-filter'),
+    tooltip: 'Show orders',
+    position: PopupMenuPosition.under,
+    onSelected: onChanged,
+    itemBuilder: (context) => [
+      for (final filter in OrderFilter.values)
+        PopupMenuItem(
+          value: filter,
+          child: Row(
+            children: [
+              Expanded(child: Text('${filter.label} (${counts[filter]})')),
+              if (filter == value) const Icon(Icons.check, size: 18),
+            ],
+          ),
+        ),
+    ],
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFDCD3F2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${value.label} (${counts[value]})',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.expand_more, size: 18),
+        ],
+      ),
+    ),
+  );
+}
+
+const _columnStyle = TextStyle(
+  color: ClicksoneColors.mutedText,
+  fontSize: 11,
+  fontWeight: FontWeight.w800,
+  letterSpacing: 0.6,
+);
+
+class _HeaderRow extends StatelessWidget {
+  const _HeaderRow();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF5F2FC),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: const Row(
+      children: [
+        Expanded(flex: 5, child: Text('SERVICE', style: _columnStyle)),
+        Expanded(flex: 3, child: Text('STATUS', style: _columnStyle)),
+        Expanded(flex: 3, child: Text('DUE DATE', style: _columnStyle)),
+        Expanded(flex: 2, child: Text('PRICE', style: _columnStyle)),
+        SizedBox(width: 44),
+      ],
+    ),
+  );
+}
+
+class _OrderRow extends StatelessWidget {
+  const _OrderRow({required this.order, required this.onAsk});
+
+  final ServiceOrder order;
+  final VoidCallback onAsk;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('order-${order.id}'),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: Color(0xFFF0ECF8))),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          flex: 5,
+          child: Row(
+            children: [
+              ServiceThumb(
+                serviceId: order.serviceId,
+                label: order.serviceTitle,
+                size: 44,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.serviceTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      '${order.number} · ${order.packageName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ClicksoneColors.mutedText,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          flex: 3,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: StatusChip(order.status),
+          ),
+        ),
+        Expanded(flex: 3, child: _Due(order: order)),
+        Expanded(
+          flex: 2,
+          child: Text(
+            '${order.formattedPrice} · One payment',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+        ),
+        SizedBox(
+          width: 44,
+          child: IconButton(
+            tooltip: 'Ask about this order',
+            onPressed: onAsk,
+            icon: const Icon(
+              Icons.chat_bubble_outline,
+              size: 20,
+              color: ClicksoneColors.purple,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _OrderCard extends StatelessWidget {
+  const _OrderCard({required this.order, required this.onAsk});
+
+  final ServiceOrder order;
+  final VoidCallback onAsk;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('order-${order.id}'),
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFAF8FF),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFEDE8F8)),
+    ),
+    child: Row(
+      children: [
+        ServiceThumb(
+          serviceId: order.serviceId,
+          label: order.serviceTitle,
+          size: 48,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                order.serviceTitle,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  StatusChip(order.status),
+                  Text(
+                    order.formattedPrice,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  _Due(order: order),
+                ],
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Ask about this order',
+          onPressed: onAsk,
+          icon: const Icon(
+            Icons.chat_bubble_outline,
+            color: ClicksoneColors.purple,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The due date, red when it has passed on an order still being made.
+class _Due extends StatelessWidget {
+  const _Due({required this.order});
+
+  final ServiceOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final due = dueDate(order);
+    if (due == null) {
+      return const Text(
+        '—',
+        style: TextStyle(color: ClicksoneColors.mutedText),
+      );
+    }
+    final open =
+        order.status == OrderStatus.pending ||
+        order.status == OrderStatus.inProgress;
+    final late = open && DateTime.now().isAfter(due);
+    return Text(
+      late ? 'Late · ${_day(due)}' : _day(due),
+      style: TextStyle(
+        fontSize: 13,
+        color: late ? const Color(0xFFD64545) : ClicksoneColors.text,
+        fontWeight: late ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFAF8FF),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Column(
+      children: [
+        const Icon(Icons.receipt_long_outlined, color: ClicksoneColors.purple),
+        const SizedBox(height: 8),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: ClicksoneColors.mutedText),
+        ),
+      ],
+    ),
+  );
+}
+
+/// "29 Dec 2026" (the date only).
+String _day(DateTime date) => formatOrderDate(date).split(',').first;
