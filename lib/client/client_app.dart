@@ -357,7 +357,7 @@ class _BrandPanel extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'Follow your orders and talk to the Clicks Team: everything you '
+            'Follow your orders and talk to the ClicksOne Team: everything you '
             'see in the Clicksone app, on your computer.',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.75),

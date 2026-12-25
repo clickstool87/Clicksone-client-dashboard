@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart'
     show ImagePicker, ImageSource, XFile;
@@ -48,14 +49,15 @@ class PickedFiles {
     final first = tooBig.first;
     final more = tooBig.length > 1 ? ' and ${tooBig.length - 1} more' : '';
     return '$first$more ${tooBig.length > 1 ? 'are' : 'is'} over '
-        '${formatFileSize(maxAttachmentBytes)} and '
+        '5 MB and '
         '${tooBig.length > 1 ? 'were' : 'was'} left out.';
   }
 }
 
 /// Asks where to pick from, then returns what was picked: several photos
 /// or files at once (up to [limit]). Nothing is sent yet: the chat shows
-/// them for a check first. Empty when the user backs out.
+/// them for a check first. Empty when the user backs out. Files over
+/// 5 MB are left out without being read.
 Future<PickedFiles> pickChatAttachments(
   BuildContext context, {
   int limit = maxPickedAttachments,
@@ -81,7 +83,9 @@ Future<PickedFiles> pickChatAttachments(
               key: const ValueKey('attach-file'),
               icon: Icons.insert_drive_file_outlined,
               title: 'Files',
-              subtitle: 'PDF, documents and more, up to 5 MB each',
+              subtitle:
+                  'PDF, documents and more, up to '
+                  '5 MB each',
               onTap: () => Navigator.pop(context, _Source.file),
             ),
           ],
@@ -115,18 +119,18 @@ Future<PickedFiles> pickChatAttachments(
     case _Source.file:
       final result = await FilePicker.pickFiles(
         allowMultiple: true,
-        withData: true,
+        // The size is known before anything is read.
+        withReadStream: true,
       );
       final files = <PickedAttachment>[];
       final tooBig = <String>[];
       for (final file in result?.files ?? const <PlatformFile>[]) {
         if (files.length >= limit) break;
-        final bytes = file.bytes;
-        if (file.size > maxAttachmentBytes ||
-            (bytes != null && bytes.length > maxAttachmentBytes)) {
+        if (file.size > maxAttachmentBytes) {
           tooBig.add(file.name);
           continue;
         }
+        final bytes = await readPickedFile(file);
         if (bytes == null) continue;
         final mime = mimeFor(file.name);
         files.add(
@@ -142,16 +146,32 @@ Future<PickedFiles> pickChatAttachments(
   }
 }
 
+/// Reads a picked file into one buffer of its own size. Null when it is
+/// empty or cannot be read in full.
+Future<Uint8List?> readPickedFile(PlatformFile file) async {
+  final stream = file.readStream;
+  if (stream == null) return file.bytes;
+  if (file.size <= 0) return null;
+  final bytes = Uint8List(file.size);
+  var length = 0;
+  await for (final chunk in stream) {
+    if (length + chunk.length > bytes.length) return null;
+    bytes.setAll(length, chunk);
+    length += chunk.length;
+  }
+  return length == bytes.length ? bytes : null;
+}
+
 Future<PickedFiles> _photos(List<XFile> images) async {
   final files = <PickedAttachment>[];
   final tooBig = <String>[];
   final stamp = photoStamp(DateTime.now());
   for (final image in images) {
-    final bytes = await image.readAsBytes();
-    if (bytes.length > maxAttachmentBytes) {
+    if (await image.length() > maxAttachmentBytes) {
       tooBig.add(image.name);
       continue;
     }
+    final bytes = await image.readAsBytes();
     final ext = image.name.contains('.')
         ? image.name.split('.').last.toLowerCase()
         : 'jpg';
@@ -399,12 +419,38 @@ String mimeFor(String name, {String fallback = 'application/octet-stream'}) {
 /// otherwise from the chat.
 typedef AttachmentLoader = Future<Uint8List> Function();
 
-/// A photo in a chat bubble; tap to see it full screen.
+/// The quiet surface behind a photo; it only shows through transparent
+/// pictures and beside very narrow ones.
+const chatPhotoSurface = Color(0xFFF1F0F5);
+
+/// The most room a photo takes in a chat.
+const chatPhotoMaxWidth = 340.0;
+const chatPhotoMaxHeight = 380.0;
+
+/// The box for a photo of [image] pixels: the whole picture in its own
+/// shape, never enlarged. Very small or thin pictures get a box just big
+/// enough for the download button.
+Size chatPhotoSize(Size image, {double maxWidth = chatPhotoMaxWidth}) {
+  final width = maxWidth < chatPhotoMaxWidth ? maxWidth : chatPhotoMaxWidth;
+  var scale = 1.0;
+  if (image.width * scale > width) scale = width / image.width;
+  if (image.height * scale > chatPhotoMaxHeight) {
+    scale = chatPhotoMaxHeight / image.height;
+  }
+  return Size(
+    (image.width * scale).clamp(width < 110 ? width : 110, width),
+    (image.height * scale).clamp(56, chatPhotoMaxHeight),
+  );
+}
+
+/// A photo in a chat: the whole picture in its own shape with rounded
+/// corners; tap to see it full screen. It has no bubble around it.
 class ChatPhoto extends StatefulWidget {
   const ChatPhoto({
     required this.attachment,
     required this.load,
     this.pending = false,
+    this.progress,
     this.onLongPress,
     super.key,
   });
@@ -419,95 +465,186 @@ class ChatPhoto extends StatefulWidget {
   /// Still uploading.
   final bool pending;
 
+  /// How much is uploaded (0 to 1), when known.
+  final ValueListenable<double>? progress;
+
   @override
   State<ChatPhoto> createState() => _ChatPhotoState();
 }
 
 class _ChatPhotoState extends State<ChatPhoto> {
-  late Future<Uint8List> _bytes = widget.load();
+  /// The shapes of photos seen before, so the chat does not jump when they
+  /// scroll back into view.
+  static final _shapes = <String, Size>{};
+
+  Uint8List? _bytes;
+  ImageProvider? _picture;
+  Size? _shape;
+  bool _failed = false;
+
+  /// The file arrived, but the browser cannot show it (e.g. HEIC).
+  bool _noPreview = false;
+
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener(
+    (info, _) {
+      final shape = Size(
+        info.image.width.toDouble(),
+        info.image.height.toDouble(),
+      );
+      info.dispose();
+      if (!mounted || _shape == shape) return;
+      setState(() => _shape = _shapes[widget.attachment.id] = shape);
+    },
+    onError: (_, _) {
+      if (mounted) setState(() => _noPreview = true);
+    },
+  );
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 220,
-        height: 220,
-        child: FutureBuilder<Uint8List>(
-          future: _bytes,
-          builder: (context, snapshot) {
-            final bytes = snapshot.data;
-            if (snapshot.hasError) {
-              return _Retry(
-                onTap: () => setState(() => _bytes = widget.load()),
-              );
-            }
-            if (bytes == null) {
-              return ColoredBox(
-                color: colors.primarySoft,
-                child: Center(
-                  child: LoadingDots(
-                    color: colors.accentText,
-                    size: 6,
-                    semanticLabel: 'Loading photo',
-                  ),
-                ),
-              );
-            }
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                GestureDetector(
-                  onLongPress: widget.pending
-                      ? null
-                      : widget.onLongPress ??
-                            () => saveAttachment(
-                              context,
-                              widget.attachment,
-                              bytes,
-                            ),
-                  onTap: widget.pending
-                      ? null
-                      : () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            fullscreenDialog: true,
-                            builder: (_) => _PhotoViewer(
-                              bytes: bytes,
-                              attachment: widget.attachment,
-                            ),
-                          ),
-                        ),
-                  child: Semantics(
-                    label: 'Photo, tap to open',
-                    image: true,
-                    child: Image.memory(
-                      bytes,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      cacheWidth: 660,
-                    ),
-                  ),
-                ),
-                if (widget.pending)
-                  const _Uploading()
-                else
-                  Positioned(
-                    right: 8,
-                    bottom: 8,
-                    child: _SaveBadge(
-                      key: ValueKey('save-${widget.attachment.id}'),
-                      onTap: () =>
-                          saveAttachment(context, widget.attachment, bytes),
-                    ),
-                  ),
-              ],
-            );
-          },
+  void initState() {
+    super.initState();
+    _shape = _shapes[widget.attachment.id];
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final bytes = await widget.load();
+      if (!mounted) return;
+      // Decoded no bigger than the chat shows it; the file stays as it is.
+      final picture = ResizeImage(
+        MemoryImage(bytes),
+        width: (chatPhotoMaxWidth * 3).round(),
+        height: (chatPhotoMaxHeight * 3).round(),
+        policy: ResizeImagePolicy.fit,
+      );
+      setState(() {
+        _bytes = bytes;
+        _picture = picture;
+      });
+      _stream = picture.resolve(ImageConfiguration.empty)
+        ..addListener(_listener);
+    } on Object {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    _load();
+  }
+
+  void _open(Uint8List bytes) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => _PhotoViewer(bytes: bytes, attachment: widget.attachment),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final shape = _shape;
+      final size = shape == null
+          ? Size(constraints.maxWidth < 220 ? constraints.maxWidth : 220, 150)
+          : chatPhotoSize(shape, maxWidth: constraints.maxWidth);
+      return Container(
+        width: size.width,
+        height: size.height,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: chatPhotoSurface,
+          borderRadius: BorderRadius.circular(14),
         ),
-      ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0x14000000)),
+        ),
+        child: _content(context),
+      );
+    },
+  );
+
+  Widget _content(BuildContext context) {
+    final colors = context.colors;
+    if (_failed) return _Retry(onTap: _retry);
+    final bytes = _bytes;
+    final picture = _picture;
+    if (bytes == null || picture == null || (_shape == null && !_noPreview)) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: LoadingDots(
+              color: colors.accentText,
+              size: 6,
+              semanticLabel: 'Loading photo',
+            ),
+          ),
+          if (widget.pending) _Uploading(progress: widget.progress),
+        ],
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          onLongPress: widget.pending
+              ? null
+              : widget.onLongPress ??
+                    () => saveAttachment(context, widget.attachment, bytes),
+          onTap: widget.pending || _noPreview ? null : () => _open(bytes),
+          child: _noPreview
+              ? const _NoPreview()
+              : Semantics(
+                  label: 'Photo, tap to open',
+                  image: true,
+                  child: Image(
+                    image: picture,
+                    fit: BoxFit.scaleDown,
+                    filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true,
+                  ),
+                ),
+        ),
+        if (widget.pending)
+          _Uploading(progress: widget.progress)
+        else
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: _SaveBadge(
+              key: ValueKey('save-${widget.attachment.id}'),
+              onTap: () => saveAttachment(context, widget.attachment, bytes),
+            ),
+          ),
+      ],
     );
   }
+}
+
+/// A photo the browser cannot draw; it can still be downloaded.
+class _NoPreview extends StatelessWidget {
+  const _NoPreview();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(12),
+    child: Center(
+      child: Text(
+        'No preview for this photo.\nYou can still download it.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Color(0xFF6B6480), fontSize: 12),
+      ),
+    ),
+  );
 }
 
 /// The small download button on a photo in a chat.
@@ -535,18 +672,51 @@ class _SaveBadge extends StatelessWidget {
 }
 
 class _Uploading extends StatelessWidget {
-  const _Uploading();
+  const _Uploading({this.progress});
+
+  final ValueListenable<double>? progress;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: Colors.black.withValues(alpha: 0.35),
-    child: const Center(
-      child: LoadingDots(
-        color: Colors.white,
-        size: 6,
-        semanticLabel: 'Sending',
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const LoadingDots(
+            color: Colors.white,
+            size: 6,
+            semanticLabel: 'Sending',
+          ),
+          if (progress case final progress?) ...[
+            const SizedBox(height: 8),
+            _ProgressText(
+              progress,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
       ),
     ),
+  );
+}
+
+/// "Sending 42%".
+class _ProgressText extends StatelessWidget {
+  const _ProgressText(this.progress, {required this.style});
+
+  final ValueListenable<double> progress;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: progress,
+    builder: (context, value, _) =>
+        Text('Sending ${(value * 100).floor()}%', style: style),
   );
 }
 
@@ -595,7 +765,17 @@ class _PhotoViewer extends StatelessWidget {
     ),
     body: InteractiveViewer(
       maxScale: 5,
-      child: Center(child: Image.memory(bytes)),
+      child: Center(
+        // Behind transparent pictures, so a dark logo stays visible.
+        child: ColoredBox(
+          color: chatPhotoSurface,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const _NoPreview(),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -607,6 +787,7 @@ class ChatFileCard extends StatefulWidget {
     required this.load,
     required this.mine,
     this.pending = false,
+    this.progress,
     this.onLongPress,
     super.key,
   });
@@ -618,6 +799,9 @@ class ChatFileCard extends StatefulWidget {
   final AttachmentLoader load;
   final bool mine;
   final bool pending;
+
+  /// How much is uploaded (0 to 1), when known.
+  final ValueListenable<double>? progress;
 
   @override
   State<ChatFileCard> createState() => _ChatFileCardState();
@@ -701,12 +885,22 @@ class _ChatFileCardState extends State<ChatFileCard> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      widget.pending
-                          ? 'Sending...'
-                          : '${widget.attachment.sizeLabel} · Click to download',
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
+                    if (widget.progress case final progress?
+                        when widget.pending)
+                      _ProgressText(
+                        progress,
+                        style: TextStyle(color: muted, fontSize: 11),
+                      )
+                    else
+                      Text(
+                        widget.pending
+                            ? 'Sending...'
+                            : _opening
+                            ? '${widget.attachment.sizeLabel} · Downloading...'
+                            : '${widget.attachment.sizeLabel} · '
+                                  'Click to download',
+                        style: TextStyle(color: muted, fontSize: 11),
+                      ),
                   ],
                 ),
               ),

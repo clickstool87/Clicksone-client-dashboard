@@ -33,7 +33,7 @@ const offerIncludeChoices = [
 /// How long an offer can stay open, in days.
 const offerExpiryChoices = [1, 2, 3, 5, 7, 14];
 
-/// A custom offer the Clicks Team sends a client in chat
+/// A custom offer the ClicksOne Team sends a client in chat
 /// (`offers/{id}` in Firestore; the chat message points to it).
 class ChatOffer {
   const ChatOffer({

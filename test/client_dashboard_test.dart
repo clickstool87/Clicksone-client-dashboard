@@ -62,12 +62,12 @@ void main() {
     tester,
   ) async {
     await openDashboard(tester);
-    expect(find.text('Clicksone'), findsWidgets);
+    expect(find.byKey(const ValueKey('header-logo')), findsOneWidget);
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Services'), findsOneWidget);
     expect(find.text('Growth & Marketing'), findsOneWidget);
     expect(find.text('My orders'), findsOneWidget);
-    expect(find.text('Inbox · Clicks Team'), findsOneWidget);
+    expect(find.text('Inbox · ClicksOne Team'), findsOneWidget);
     expect(find.text('Hi, Sara'), findsOneWidget);
     expect(find.text('Your projects at a glance'), findsOneWidget);
     expect(find.text('Profile strength'), findsOneWidget);
@@ -158,7 +158,7 @@ void main() {
     expect(chats.single.unreadForUser, 0);
     await tester.tap(find.byKey(const ValueKey('client-bell')));
     await tester.pumpAndSettle();
-    expect(find.text('New custom offer from Clicks Team'), findsOneWidget);
+    expect(find.text('New custom offer from ClicksOne Team'), findsOneWidget);
   });
 
   testWidgets('A service from the menu puts a question in the inbox', (
@@ -182,14 +182,14 @@ void main() {
   });
 
   test(
-    'Live data: a first message starts the chat with the Clicks Team',
+    'Live data: a first message starts the chat with the ClicksOne Team',
     () async {
       final db = FakeFirebaseFirestore();
       final repository = FirestoreClientRepository(db, 'u1');
       final chatId = await repository.send(null, 'Hello!');
       final chat = await db.collection('conversations').doc(chatId).get();
       expect(chat['userId'], 'u1');
-      expect(chat['title'], 'Clicks Team');
+      expect(chat['title'], 'ClicksOne Team');
       expect(chat['unreadForTeam'], 1);
       final message = (await repository.messages(chatId).first).single;
       expect(message.text, 'Hello!');

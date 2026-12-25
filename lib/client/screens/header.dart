@@ -6,7 +6,7 @@ import '../../app/theme.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
-/// The bar at the top: logo and name on the left, Dashboard, Services and
+/// The bar at the top: the ClicksOne logo on the left, Dashboard, Services and
 /// Growth & Marketing menus, and the bell and the client on the right.
 class ClientHeader extends StatelessWidget {
   const ClientHeader({
@@ -41,16 +41,16 @@ class ClientHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // The official logo, at the size the website's own bar shows it.
           Image.asset(
-            'assets/brand/clicksone-emblem.png',
-            width: 36,
+            'assets/brand/clicksone-wordmark.png',
+            key: const ValueKey('header-logo'),
+            width: 141,
             height: 36,
-            errorBuilder: (_, _, _) => const SizedBox(width: 36),
-          ),
-          const SizedBox(width: 10),
-          const Text(
-            'Clicksone',
-            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: 'ClicksOne',
+            errorBuilder: (_, _, _) => const SizedBox(width: 141),
           ),
           SizedBox(width: compact ? 8 : 36),
           Expanded(

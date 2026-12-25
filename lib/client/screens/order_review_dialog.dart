@@ -81,7 +81,7 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
     } on OrderReviewException catch (error) {
       problem = error.message;
     } on Exception {
-      problem = 'Could not reach the Clicks Team. Please try again.';
+      problem = 'Could not reach the ClicksOne Team. Please try again.';
     }
     if (!mounted) return;
     setState(() {
@@ -113,12 +113,12 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
 
   static String _message(ServiceOrder order) => switch (order.status) {
     OrderStatus.awaitingPayment => 'Waiting for your payment.',
-    OrderStatus.pending => 'The Clicks Team has your order.',
+    OrderStatus.pending => 'The ClicksOne Team has your order.',
     OrderStatus.inProgress =>
       order.revisionRequested
-          ? 'You asked for changes. The Clicks Team is working on revision '
+          ? 'You asked for changes. The ClicksOne Team is working on revision '
                 '${order.revisionsUsed} and will deliver it again.'
-          : 'The Clicks Team is working on it.',
+          : 'The ClicksOne Team is working on it.',
     OrderStatus.delivered =>
       'Your order has been delivered. Look at the files in your chat, then '
           'accept the delivery or ask for changes.',

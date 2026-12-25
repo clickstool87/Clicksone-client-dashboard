@@ -34,7 +34,18 @@ class ClientUser {
   }
 }
 
-/// The client's chat with the Clicks Team (`conversations/{id}`).
+/// The name clients see for the team.
+const teamName = 'ClicksOne Team';
+
+/// The team's name before it was corrected; still in saved chats and notices.
+const _oldTeamName = 'Clicks Team';
+
+/// A chat's title. Only the old default title is corrected; any other title
+/// is shown as it was written.
+String chatTitle(String? saved) =>
+    saved == null || saved == _oldTeamName ? teamName : saved;
+
+/// The client's chat with the ClicksOne Team (`conversations/{id}`).
 class ClientChat {
   const ClientChat({
     required this.id,
@@ -49,7 +60,7 @@ class ClientChat {
   factory ClientChat.fromMap(String id, Map<String, dynamic> data) =>
       ClientChat(
         id: id,
-        title: data['title'] as String? ?? 'Clicks Team',
+        title: chatTitle(data['title'] as String?),
         orderId: data['orderId'] as String? ?? '',
         lastMessage: data['lastMessage'] as String? ?? '',
         lastMessageAt: dateFrom(data['lastMessageAt']),
@@ -124,14 +135,21 @@ class ClientNotice {
   factory ClientNotice.fromMap(String id, Map<String, dynamic> data) =>
       ClientNotice(
         id: id,
-        title: data['title'] as String? ?? '',
-        body: data['body'] as String? ?? '',
+        // Titles, and the text of order notices, are written by the
+        // dashboards. Other texts quote a chat message: leave those alone.
+        title: _corrected(data['title']),
+        body: data['type'] == 'order'
+            ? _corrected(data['body'])
+            : data['body'] as String? ?? '',
         at: dateFrom(data['createdAt']) ?? DateTime.now(),
         type: data['type'] as String? ?? 'system',
         read: data['read'] == true,
         conversationId: data['conversationId'] as String? ?? '',
         orderId: data['orderId'] as String? ?? '',
       );
+
+  static String _corrected(Object? text) =>
+      (text as String? ?? '').replaceAll(_oldTeamName, teamName);
 
   final String id;
   final String title;

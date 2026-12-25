@@ -1,9 +1,11 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../app/theme.dart';
+import '../../features/messages/data/chat_attachments.dart';
 import '../../features/messages/widgets/chat_attachment_widgets.dart';
 import '../../features/messages/widgets/message_reactions.dart';
 import '../../features/messages/widgets/offer_card.dart';
@@ -15,7 +17,7 @@ import 'order_details.dart';
 import 'order_review_dialog.dart';
 import 'payment_dialog.dart';
 
-/// The inbox: the client's chat with the Clicks Team, with photos and
+/// The inbox: the client's chat with the ClicksOne Team, with photos and
 /// files, emoji, reactions and the team's custom offers.
 class InboxSection extends StatefulWidget {
   const InboxSection({
@@ -59,6 +61,10 @@ class _InboxSectionState extends State<InboxSection> {
   final _scroll = ScrollController();
   final _staged = <PickedAttachment>[];
   final _uploading = <PickedAttachment>[];
+  final _uploads = Expando<AttachmentUpload>();
+
+  AttachmentUpload _uploadOf(PickedAttachment file) =>
+      _uploads[file] ??= AttachmentUpload();
   bool _sending = false;
   String? _streamFor;
   Stream<List<ClientMessage>>? _messages;
@@ -136,8 +142,9 @@ class _InboxSectionState extends State<InboxSection> {
           chatId,
           name: file.name,
           mime: file.mime,
-          bytes: Uint8List.fromList(file.bytes),
+          bytes: file.bytes,
           isImage: file.isImage,
+          upload: _uploadOf(file),
         );
       } on Exception {
         failed.add(file);
@@ -233,9 +240,9 @@ class _InboxSectionState extends State<InboxSection> {
         content: Text(
           accept
               ? '${offer.serviceTitle} for ${offer.priceLabel}, '
-                    '${offer.deliveryLabel.toLowerCase()}. The Clicks Team '
+                    '${offer.deliveryLabel.toLowerCase()}. The ClicksOne Team '
                     'starts once your payment is confirmed.'
-              : 'The Clicks Team will see that you declined '
+              : 'The ClicksOne Team will see that you declined '
                     '${offer.serviceTitle}. You can still chat with them.',
         ),
         actions: [
@@ -282,7 +289,33 @@ class _InboxSectionState extends State<InboxSection> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Stays at the newest message while photos load and take their space,
+  /// unless the reader has scrolled up.
+  bool _pinned = true;
+
+  bool _onScroll(ScrollNotification scroll) {
+    if (scroll is UserScrollNotification &&
+        scroll.direction == ScrollDirection.forward) {
+      _pinned = false;
+    } else if (scroll.metrics.extentAfter < 40) {
+      _pinned = true;
+    }
+    return false;
+  }
+
+  bool _onGrow(ScrollMetricsNotification change) {
+    if (_pinned && change.metrics.extentAfter > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pinned && _scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+    return false;
+  }
+
   void _toBottom() {
+    _pinned = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
         _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -311,7 +344,7 @@ class _InboxSectionState extends State<InboxSection> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Inbox · Clicks Team',
+                          'Inbox · ClicksOne Team',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -367,7 +400,7 @@ class _InboxSectionState extends State<InboxSection> {
                           children: [
                             Flexible(
                               child: Text(
-                                chat?.title ?? 'Clicks Team',
+                                chat?.title ?? 'ClicksOne Team',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -413,146 +446,163 @@ class _InboxSectionState extends State<InboxSection> {
     );
   }
 
-  Widget _messageList(ClientChat chat, List<ClientMessage> messages) =>
-      ListView.builder(
-        controller: _scroll,
-        padding: const EdgeInsets.all(20),
-        itemCount:
-            messages.length + _uploading.length + (chat.teamTyping ? 1 : 0),
-        itemBuilder: (context, i) {
-          if (i >= messages.length && i < messages.length + _uploading.length) {
-            final file = _uploading[i - messages.length];
-            return _Bubble(
-              text: '',
-              mine: true,
-              time: 'Sending',
-              attachment: MessageAttachment(
-                id: 'local-${file.hashCode}',
-                name: file.name,
-                mime: file.mime,
-                size: file.bytes.length,
-                parts: 1,
-                isImage: file.isImage,
-              ),
-              load: () async => file.bytes,
-              pending: true,
-            );
-          }
-          if (i == messages.length + _uploading.length) {
-            return const _Bubble(
-              text: 'Typing...',
-              mine: false,
-              time: '',
-              faded: true,
-            );
-          }
-          final message = messages[i];
-          final offerId = message.offerId;
-          if (offerId != null) {
-            final offer = widget.offers[offerId];
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Clicks Team · Here's your custom offer",
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: ClicksoneColors.mutedText,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    if (offer == null)
-                      _Bubble(
-                        text: message.text,
-                        mine: false,
-                        time: timeAgo(message.at),
-                      )
-                    else
-                      OfferCard(
-                        offer: offer,
-                        maxWidth: 420,
-                        pendingLabel: 'Waiting for your answer',
-                        busy: _answering.contains(offer.id),
-                        doneActions: [
-                          if (_awaitsPayment(offer))
-                            FilledButton(
-                              key: ValueKey('pay-${offer.id}'),
-                              onPressed: () => _pay(offer),
-                              child: Text('Pay ${offer.priceLabel}'),
-                            ),
-                          if (widget.orders?[offer.id] case final order?
-                              when order.canReview)
-                            FilledButton(
-                              key: ValueKey('review-${offer.id}'),
-                              onPressed: () => showOrderReview(
-                                context,
-                                order: order,
-                                repository: widget.repository,
-                              ),
-                              child: const Text('Review delivery'),
-                            ),
-                          if (offer.status == OfferStatus.accepted)
-                            TextButton.icon(
-                              key: ValueKey('view-order-${offer.id}'),
-                              onPressed: () => showOfferOrder(
-                                context,
-                                offer,
-                                order: widget.orders?[offer.id],
-                              ),
-                              icon: const Icon(
-                                Icons.receipt_long_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('View order'),
-                            ),
-                        ],
-                        actions: [
-                          OutlinedButton(
-                            key: ValueKey('decline-${offer.id}'),
-                            onPressed: () => _answer(offer, accept: false),
-                            child: const Text('Decline'),
-                          ),
-                          FilledButton(
-                            key: ValueKey('accept-${offer.id}'),
-                            onPressed: () => _answer(offer, accept: true),
-                            child: const Text('Accept offer'),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 4),
-                    Text(
-                      timeAgo(message.at),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: ClicksoneColors.mutedText,
-                      ),
-                    ),
-                  ],
+  Widget _messageList(ClientChat chat, List<ClientMessage> messages) {
+    final arrived = messages
+        .map((message) => message.attachment?.id)
+        .whereType<String>()
+        .toSet();
+    final uploading = _uploading
+        .where((file) => !arrived.contains(_uploads[file]?.id))
+        .toList();
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onGrow,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: ListView.builder(
+          controller: _scroll,
+          padding: const EdgeInsets.all(20),
+          itemCount:
+              messages.length + uploading.length + (chat.teamTyping ? 1 : 0),
+          itemBuilder: (context, i) {
+            if (i >= messages.length &&
+                i < messages.length + uploading.length) {
+              final file = uploading[i - messages.length];
+              return _Bubble(
+                text: '',
+                mine: true,
+                time: 'Sending',
+                attachment: MessageAttachment(
+                  id: 'local-${file.hashCode}',
+                  name: file.name,
+                  mime: file.mime,
+                  size: file.bytes.length,
+                  parts: 1,
+                  isImage: file.isImage,
                 ),
-              ),
+                load: () async => file.bytes,
+                pending: true,
+                progress: _uploadOf(file).progress,
+              );
+            }
+            if (i == messages.length + uploading.length) {
+              return const _Bubble(
+                text: 'Typing...',
+                mine: false,
+                time: '',
+                faded: true,
+              );
+            }
+            final message = messages[i];
+            final offerId = message.offerId;
+            if (offerId != null) {
+              final offer = widget.offers[offerId];
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "ClicksOne Team · Here's your custom offer",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: ClicksoneColors.mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (offer == null)
+                        _Bubble(
+                          text: message.text,
+                          mine: false,
+                          time: timeAgo(message.at),
+                        )
+                      else
+                        OfferCard(
+                          offer: offer,
+                          maxWidth: 420,
+                          pendingLabel: 'Waiting for your answer',
+                          busy: _answering.contains(offer.id),
+                          doneActions: [
+                            if (_awaitsPayment(offer))
+                              FilledButton(
+                                key: ValueKey('pay-${offer.id}'),
+                                onPressed: () => _pay(offer),
+                                child: Text('Pay ${offer.priceLabel}'),
+                              ),
+                            if (widget.orders?[offer.id] case final order?
+                                when order.canReview)
+                              FilledButton(
+                                key: ValueKey('review-${offer.id}'),
+                                onPressed: () => showOrderReview(
+                                  context,
+                                  order: order,
+                                  repository: widget.repository,
+                                ),
+                                child: const Text('Review delivery'),
+                              ),
+                            if (offer.status == OfferStatus.accepted)
+                              TextButton.icon(
+                                key: ValueKey('view-order-${offer.id}'),
+                                onPressed: () => showOfferOrder(
+                                  context,
+                                  offer,
+                                  order: widget.orders?[offer.id],
+                                ),
+                                icon: const Icon(
+                                  Icons.receipt_long_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('View order'),
+                              ),
+                          ],
+                          actions: [
+                            OutlinedButton(
+                              key: ValueKey('decline-${offer.id}'),
+                              onPressed: () => _answer(offer, accept: false),
+                              child: const Text('Decline'),
+                            ),
+                            FilledButton(
+                              key: ValueKey('accept-${offer.id}'),
+                              onPressed: () => _answer(offer, accept: true),
+                              child: const Text('Accept offer'),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        timeAgo(message.at),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: ClicksoneColors.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            final attachment = message.attachment;
+            return _Bubble(
+              key: ValueKey('message-${message.id}'),
+              text: message.visibleText,
+              mine: !message.fromTeam,
+              time: timeAgo(message.at),
+              reactions: message.reactions,
+              myId: widget.repository.userId,
+              onReact: (emoji) => _react(chat.id, message.id, emoji),
+              attachment: attachment,
+              load: attachment == null
+                  ? null
+                  : () =>
+                        widget.repository.attachmentBytes(chat.id, attachment),
             );
-          }
-          final attachment = message.attachment;
-          return _Bubble(
-            key: ValueKey('message-${message.id}'),
-            text: message.visibleText,
-            mine: !message.fromTeam,
-            time: timeAgo(message.at),
-            reactions: message.reactions,
-            myId: widget.repository.userId,
-            onReact: (emoji) => _react(chat.id, message.id, emoji),
-            attachment: attachment,
-            load: attachment == null
-                ? null
-                : () => widget.repository.attachmentBytes(chat.id, attachment),
-          );
-        },
-      );
+          },
+        ),
+      ),
+    );
+  }
 
   Widget _composer() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
@@ -612,7 +662,7 @@ class _InboxSectionState extends State<InboxSection> {
                 onSubmitted: (_) => _send(),
                 decoration: InputDecoration(
                   hintText: _staged.isEmpty
-                      ? 'Write to the Clicks Team…'
+                      ? 'Write to the ClicksOne Team…'
                       : 'Add a message or click Send',
                 ),
               ),
@@ -654,7 +704,7 @@ class _Hello extends StatelessWidget {
           TeamAvatar(size: 64),
           SizedBox(height: 14),
           Text(
-            'Say hello to the Clicks Team',
+            'Say hello to the ClicksOne Team',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           SizedBox(height: 6),
@@ -679,6 +729,7 @@ class _Bubble extends StatelessWidget {
     this.attachment,
     this.load,
     this.pending = false,
+    this.progress,
     this.reactions = const {},
     this.myId,
     this.onReact,
@@ -694,6 +745,7 @@ class _Bubble extends StatelessWidget {
   final MessageAttachment? attachment;
   final AttachmentLoader? load;
   final bool pending;
+  final ValueListenable<double>? progress;
   final Map<String, String> reactions;
   final String? myId;
   final ValueChanged<String?>? onReact;
@@ -728,6 +780,7 @@ class _Bubble extends StatelessWidget {
             attachment: file,
             load: loader,
             pending: pending,
+            progress: progress,
             onLongPress: onLongPress,
           )
         : ChatFileCard(
@@ -735,59 +788,90 @@ class _Bubble extends StatelessWidget {
             load: loader,
             mine: mine,
             pending: pending,
+            progress: progress,
             onLongPress: onLongPress,
           );
   }
+
+  /// A photo stands on its own: no bubble color, frame or padding.
+  bool get _isPhoto =>
+      attachment != null && attachment!.isImage && load != null;
+
+  Widget _photoMessage(BuildContext anchor) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: chatPhotoMaxWidth),
+    child: Column(
+      crossAxisAlignment: mine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        ?_file(onReact == null ? null : () => _openMenu(anchor)),
+        if (text.isNotEmpty) ...[const SizedBox(height: 4), _box(anchor)],
+        if (time.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+            child: Text(
+              mine ? time : 'ClicksOne Team · $time',
+              style: const TextStyle(
+                fontSize: 11,
+                color: ClicksoneColors.mutedText,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  /// The colored bubble around text and files.
+  Widget _box(BuildContext anchor) => Container(
+    constraints: const BoxConstraints(maxWidth: 480),
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+    decoration: BoxDecoration(
+      color: mine ? ClicksoneColors.purple : Colors.white,
+      borderRadius: BorderRadius.only(
+        topLeft: const Radius.circular(16),
+        topRight: const Radius.circular(16),
+        bottomLeft: Radius.circular(mine ? 16 : 4),
+        bottomRight: Radius.circular(mine ? 4 : 16),
+      ),
+      border: mine ? null : Border.all(color: const Color(0xFFEDE8F8)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!_isPhoto) ...[
+          ?_file(onReact == null ? null : () => _openMenu(anchor)),
+          if (attachment != null && text.isNotEmpty) const SizedBox(height: 6),
+        ],
+        if (text.isNotEmpty || attachment == null)
+          Text(
+            text,
+            style: TextStyle(
+              color: mine
+                  ? Colors.white
+                  : (faded ? ClicksoneColors.mutedText : ClicksoneColors.text),
+              fontStyle: faded ? FontStyle.italic : null,
+            ),
+          ),
+        if (time.isNotEmpty && !_isPhoto)
+          Text(
+            mine ? time : 'ClicksOne Team · $time',
+            style: TextStyle(
+              fontSize: 10,
+              color: mine
+                  ? Colors.white.withValues(alpha: 0.7)
+                  : ClicksoneColors.mutedText,
+            ),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final bubble = Builder(
       builder: (anchor) => GestureDetector(
         onLongPress: onReact == null ? null : () => _openMenu(anchor),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 480),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          decoration: BoxDecoration(
-            color: mine ? ClicksoneColors.purple : Colors.white,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(16),
-              topRight: const Radius.circular(16),
-              bottomLeft: Radius.circular(mine ? 16 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 16),
-            ),
-            border: mine ? null : Border.all(color: const Color(0xFFEDE8F8)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              ?_file(onReact == null ? null : () => _openMenu(anchor)),
-              if (attachment != null && text.isNotEmpty)
-                const SizedBox(height: 6),
-              if (text.isNotEmpty || attachment == null)
-                Text(
-                  text,
-                  style: TextStyle(
-                    color: mine
-                        ? Colors.white
-                        : (faded
-                              ? ClicksoneColors.mutedText
-                              : ClicksoneColors.text),
-                    fontStyle: faded ? FontStyle.italic : null,
-                  ),
-                ),
-              if (time.isNotEmpty)
-                Text(
-                  mine ? time : 'Clicks Team · $time',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: mine
-                        ? Colors.white.withValues(alpha: 0.7)
-                        : ClicksoneColors.mutedText,
-                  ),
-                ),
-            ],
-          ),
-        ),
+        child: _isPhoto ? _photoMessage(anchor) : _box(anchor),
       ),
     );
     final reactButton = onReact == null

@@ -34,14 +34,14 @@ class _OfferOrder extends StatelessWidget {
   String get _message => switch (_status) {
     OrderStatus.awaitingPayment =>
       order?.paymentRequested == true
-          ? 'You asked for payment details. The Clicks Team will send them '
+          ? 'You asked for payment details. The ClicksOne Team will send them '
                 'in the chat.'
-          : 'Waiting for your payment. The Clicks Team starts once it is '
+          : 'Waiting for your payment. The ClicksOne Team starts once it is '
                 'confirmed.',
     OrderStatus.inProgress when order?.revisionRequested == true =>
-      'The Clicks Team is working on your revision.',
+      'The ClicksOne Team is working on your revision.',
     OrderStatus.pending ||
-    OrderStatus.inProgress => 'Paid. The Clicks Team is working on it.',
+    OrderStatus.inProgress => 'Paid. The ClicksOne Team is working on it.',
     OrderStatus.delivered =>
       order?.canReview == true
           ? 'Your order has been delivered. Use "Review delivery" to accept '
