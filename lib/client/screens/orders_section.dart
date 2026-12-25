@@ -19,7 +19,8 @@ enum OrderFilter {
   bool shows(ServiceOrder order) => switch (this) {
     OrderFilter.all => true,
     OrderFilter.active =>
-      order.status == OrderStatus.pending ||
+      order.awaitsPayment ||
+          order.status == OrderStatus.pending ||
           order.status == OrderStatus.inProgress,
     OrderFilter.delivered => order.status == OrderStatus.delivered,
     OrderFilter.completed => order.status == OrderStatus.completed,
@@ -34,6 +35,7 @@ class OrdersSection extends StatefulWidget {
     required this.orders,
     required this.loaded,
     required this.onAsk,
+    required this.onPay,
     super.key,
   });
 
@@ -42,6 +44,9 @@ class OrdersSection extends StatefulWidget {
 
   /// Opens the chat about an order.
   final ValueChanged<ServiceOrder> onAsk;
+
+  /// Opens the payment of an order awaiting payment.
+  final ValueChanged<ServiceOrder> onPay;
 
   @override
   State<OrdersSection> createState() => _OrdersSectionState();
@@ -170,11 +175,15 @@ class _OrdersSectionState extends State<OrdersSection> {
                                                 order: order,
                                                 onAsk: () =>
                                                     widget.onAsk(order),
+                                                onPay: () =>
+                                                    widget.onPay(order),
                                               )
                                             : _OrderCard(
                                                 order: order,
                                                 onAsk: () =>
                                                     widget.onAsk(order),
+                                                onPay: () =>
+                                                    widget.onPay(order),
                                               ),
                                     ],
                                   ),
@@ -270,10 +279,15 @@ class _HeaderRow extends StatelessWidget {
 }
 
 class _OrderRow extends StatelessWidget {
-  const _OrderRow({required this.order, required this.onAsk});
+  const _OrderRow({
+    required this.order,
+    required this.onAsk,
+    required this.onPay,
+  });
 
   final ServiceOrder order;
   final VoidCallback onAsk;
+  final VoidCallback onPay;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -329,10 +343,18 @@ class _OrderRow extends StatelessWidget {
         Expanded(flex: 3, child: _Due(order: order)),
         Expanded(
           flex: 2,
-          child: Text(
-            '${order.formattedPrice} · One payment',
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
+          child: order.awaitsPayment
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: _PayButton(order: order, onPay: onPay),
+                )
+              : Text(
+                  '${order.formattedPrice} · One payment',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
         ),
         SizedBox(
           width: 44,
@@ -352,10 +374,15 @@ class _OrderRow extends StatelessWidget {
 }
 
 class _OrderCard extends StatelessWidget {
-  const _OrderCard({required this.order, required this.onAsk});
+  const _OrderCard({
+    required this.order,
+    required this.onAsk,
+    required this.onPay,
+  });
 
   final ServiceOrder order;
   final VoidCallback onAsk;
+  final VoidCallback onPay;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -390,10 +417,13 @@ class _OrderCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   StatusChip(order.status),
-                  Text(
-                    order.formattedPrice,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  if (order.awaitsPayment)
+                    _PayButton(order: order, onPay: onPay)
+                  else
+                    Text(
+                      order.formattedPrice,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   _Due(order: order),
                 ],
               ),
@@ -409,6 +439,27 @@ class _OrderCard extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _PayButton extends StatelessWidget {
+  const _PayButton({required this.order, required this.onPay});
+
+  final ServiceOrder order;
+  final VoidCallback onPay;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    key: ValueKey('pay-order-${order.id}'),
+    onPressed: onPay,
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 34),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+    ),
+    child: Text(
+      'Pay ${order.formattedPrice}',
+      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
     ),
   );
 }

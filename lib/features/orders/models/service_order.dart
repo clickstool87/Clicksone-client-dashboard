@@ -4,6 +4,13 @@ import '../../../core/icons/app_icons.dart';
 
 /// Where an order is. Stored in Firestore as [value].
 enum OrderStatus {
+  /// An accepted custom offer the client has not paid for yet.
+  awaitingPayment(
+    'awaiting_payment',
+    'Awaiting payment',
+    Icons.credit_card_outlined,
+    Color(0xFFE07B00),
+  ),
   pending('pending', 'Pending', AppIcons.pending, Color(0xFFFFA62B)),
   inProgress('in_progress', 'In Progress', AppIcons.clock, Color(0xFF6732FF)),
   delivered('delivered', 'Delivered', AppIcons.delivery, Color(0xFF2F9BFF)),
@@ -19,6 +26,9 @@ enum OrderStatus {
 
   /// The normal path an order takes, for the status timeline.
   static const steps = [pending, inProgress, delivered, completed];
+
+  /// The path of an order made from a custom offer: paid first, then made.
+  static const offerSteps = [awaitingPayment, inProgress, delivered, completed];
 
   static OrderStatus fromValue(String? value) => OrderStatus.values.firstWhere(
     (status) => status.value == value,
@@ -44,6 +54,10 @@ class ServiceOrder {
     this.conversationId,
     this.isDemo = false,
     this.paymentStatus,
+    this.offerId,
+    this.revisions,
+    this.paidAt,
+    this.paymentRequestedAt,
   });
 
   /// Reads a Firestore `orders` document. A server timestamp that has not
@@ -66,6 +80,10 @@ class ServiceOrder {
             ? data['conversationId'] as String
             : null,
         paymentStatus: data['paymentStatus'] as String?,
+        offerId: data['offerId'] as String?,
+        revisions: (data['revisions'] as num?)?.toInt(),
+        paidAt: dateFrom(data['paidAt']),
+        paymentRequestedAt: dateFrom(data['paymentRequestedAt']),
       );
 
   final String id;
@@ -90,7 +108,27 @@ class ServiceOrder {
   /// payment was made.
   final String? paymentStatus;
 
+  /// The custom offer this order was made from, if any.
+  final String? offerId;
+
+  /// Rounds of changes the custom offer included.
+  final int? revisions;
+
+  /// When the team confirmed the payment.
+  final DateTime? paidAt;
+
+  /// When the client asked for payment details.
+  final DateTime? paymentRequestedAt;
+
   bool get isPaid => paymentStatus == 'paid';
+
+  bool get awaitsPayment => status == OrderStatus.awaitingPayment;
+
+  /// The client asked the team for payment details.
+  bool get paymentRequested => awaitsPayment && paymentStatus == 'requested';
+
+  List<OrderStatus> get steps =>
+      offerId == null ? OrderStatus.steps : OrderStatus.offerSteps;
 
   String get formattedPrice => '\$$price';
 
@@ -98,26 +136,34 @@ class ServiceOrder {
   String get number =>
       '#${(id.length > 6 ? id.substring(id.length - 6) : id).toUpperCase()}';
 
-  bool get canCancel => status == OrderStatus.pending;
+  bool get canCancel => status == OrderStatus.pending || awaitsPayment;
 
-  ServiceOrder copyWith({OrderStatus? status, String? conversationId}) =>
-      ServiceOrder(
-        id: id,
-        serviceId: serviceId,
-        serviceTitle: serviceTitle,
-        specialistName: specialistName,
-        packageId: packageId,
-        packageName: packageName,
-        packageDetails: packageDetails,
-        price: price,
-        deliveryTime: deliveryTime,
-        requirements: requirements,
-        status: status ?? this.status,
-        createdAt: createdAt,
-        conversationId: conversationId ?? this.conversationId,
-        isDemo: isDemo,
-        paymentStatus: paymentStatus,
-      );
+  ServiceOrder copyWith({
+    OrderStatus? status,
+    String? conversationId,
+    String? paymentStatus,
+    DateTime? paidAt,
+  }) => ServiceOrder(
+    id: id,
+    serviceId: serviceId,
+    serviceTitle: serviceTitle,
+    specialistName: specialistName,
+    packageId: packageId,
+    packageName: packageName,
+    packageDetails: packageDetails,
+    price: price,
+    deliveryTime: deliveryTime,
+    requirements: requirements,
+    status: status ?? this.status,
+    createdAt: createdAt,
+    conversationId: conversationId ?? this.conversationId,
+    isDemo: isDemo,
+    paymentStatus: paymentStatus ?? this.paymentStatus,
+    offerId: offerId,
+    revisions: revisions,
+    paidAt: paidAt ?? this.paidAt,
+    paymentRequestedAt: paymentRequestedAt,
+  );
 }
 
 /// Firestore Timestamp, DateTime or ISO text to a local DateTime.

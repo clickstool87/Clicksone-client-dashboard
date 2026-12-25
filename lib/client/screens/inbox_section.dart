@@ -12,6 +12,7 @@ import '../data/client_repository.dart';
 import 'client_widgets.dart';
 import 'emoji_picker.dart';
 import 'order_details.dart';
+import 'payment_dialog.dart';
 
 /// The inbox: the client's chat with the Clicks Team, with photos and
 /// files, emoji, reactions and the team's custom offers.
@@ -20,6 +21,7 @@ class InboxSection extends StatefulWidget {
     required this.chats,
     required this.selected,
     required this.offers,
+    required this.orders,
     required this.repository,
     required this.onSelect,
     required this.draft,
@@ -35,6 +37,10 @@ class InboxSection extends StatefulWidget {
   /// The open chat; null opens the latest one.
   final String? selected;
   final Map<String, ChatOffer> offers;
+
+  /// The client's orders by id; an accepted offer's order has the offer's
+  /// id. Null while they load.
+  final Map<String, ServiceOrder>? orders;
   final ClientRepository repository;
   final ValueChanged<String> onSelect;
 
@@ -190,6 +196,34 @@ class _InboxSectionState extends State<InboxSection> {
     _focus.requestFocus();
   }
 
+  /// The accepted offer is still to be paid. Offers accepted before orders
+  /// were made automatically have no order yet.
+  bool _awaitsPayment(ChatOffer offer) {
+    final orders = widget.orders;
+    return offer.status == OfferStatus.accepted &&
+        orders != null &&
+        (orders[offer.id]?.awaitsPayment ?? true);
+  }
+
+  Future<void> _pay(ChatOffer offer) async {
+    final order = widget.orders?[offer.id];
+    setState(() => _answering.add(offer.id));
+    try {
+      if (order == null) await widget.repository.ensureOfferOrder(offer);
+      if (!mounted) return;
+      await showOrderPayment(
+        context,
+        orderId: offer.id,
+        repository: widget.repository,
+        initial: order,
+      );
+    } on Exception {
+      _say('Could not open the payment. Please try again.');
+    } finally {
+      if (mounted) setState(() => _answering.remove(offer.id));
+    }
+  }
+
   Future<void> _answer(ChatOffer offer, {required bool accept}) async {
     final sure = await showDialog<bool>(
       context: context,
@@ -199,7 +233,7 @@ class _InboxSectionState extends State<InboxSection> {
           accept
               ? '${offer.serviceTitle} for ${offer.priceLabel}, '
                     '${offer.deliveryLabel.toLowerCase()}. The Clicks Team '
-                    'will get started.'
+                    'starts once your payment is confirmed.'
               : 'The Clicks Team will see that you declined '
                     '${offer.serviceTitle}. You can still chat with them.',
         ),
@@ -220,7 +254,11 @@ class _InboxSectionState extends State<InboxSection> {
     setState(() => _answering.add(offer.id));
     try {
       await widget.repository.answerOffer(offer, accept: accept);
-      _say(accept ? 'Offer accepted.' : 'Offer declined.');
+      _say(
+        accept
+            ? 'Offer accepted. Your order is waiting for payment.'
+            : 'Offer declined.',
+      );
     } on Exception {
       _say('Could not send your answer. Please try again.');
     } finally {
@@ -440,10 +478,20 @@ class _InboxSectionState extends State<InboxSection> {
                         pendingLabel: 'Waiting for your answer',
                         busy: _answering.contains(offer.id),
                         doneActions: [
+                          if (_awaitsPayment(offer))
+                            FilledButton(
+                              key: ValueKey('pay-${offer.id}'),
+                              onPressed: () => _pay(offer),
+                              child: Text('Pay ${offer.priceLabel}'),
+                            ),
                           if (offer.status == OfferStatus.accepted)
                             TextButton.icon(
                               key: ValueKey('view-order-${offer.id}'),
-                              onPressed: () => showOfferOrder(context, offer),
+                              onPressed: () => showOfferOrder(
+                                context,
+                                offer,
+                                order: widget.orders?[offer.id],
+                              ),
                               icon: const Icon(
                                 Icons.receipt_long_outlined,
                                 size: 18,

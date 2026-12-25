@@ -144,8 +144,54 @@ class DemoClientRepository implements ClientRepository {
       teamSeen: false,
       at: DateTime.now(),
     );
+    if (accept) await ensureOfferOrder(offer);
     _changed.add(null);
   }
+
+  @override
+  Future<void> ensureOfferOrder(ChatOffer offer) async {
+    _orders.insert(
+      0,
+      ServiceOrder(
+        id: offer.id,
+        offerId: offer.id,
+        serviceId: offer.serviceId,
+        serviceTitle: offer.serviceTitle,
+        specialistName: offer.specialistName,
+        packageId: 'custom',
+        packageName: 'Custom offer',
+        packageDetails: offer.includes.join(', '),
+        price: offer.price,
+        deliveryTime: '${offer.deliveryDays} days',
+        requirements: '',
+        status: OrderStatus.awaitingPayment,
+        paymentStatus: 'unpaid',
+        createdAt: DateTime.now(),
+        conversationId: offer.conversationId,
+      ),
+    );
+    _changed.add(null);
+  }
+
+  void _change(String id, ServiceOrder Function(ServiceOrder) change) {
+    final i = _orders.indexWhere((o) => o.id == id);
+    _orders[i] = change(_orders[i]);
+    _changed.add(null);
+  }
+
+  @override
+  Future<void> requestPayment(ServiceOrder order) async =>
+      _change(order.id, (o) => o.copyWith(paymentStatus: 'requested'));
+
+  /// What the team does in the CSR dashboard once the money has arrived.
+  void teamMarksPaid(String id) => _change(
+    id,
+    (o) => o.copyWith(
+      status: OrderStatus.inProgress,
+      paymentStatus: 'paid',
+      paidAt: DateTime.now(),
+    ),
+  );
 
   @override
   Future<void> markNoticeRead(ClientNotice notice) async {

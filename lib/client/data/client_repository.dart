@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../features/messages/data/chat_attachments.dart';
+import '../../features/orders/data/offer_orders.dart';
 import 'client_models.dart';
 
 /// Everything the client dashboard reads and changes, on the same Firestore
@@ -40,8 +41,15 @@ abstract class ClientRepository {
   /// Shows "Typing..." to the team for a few seconds.
   Future<void> typing(String chatId);
 
-  /// Accepts or declines an open offer.
+  /// Accepts or declines an open offer. Accepting makes the order, awaiting
+  /// payment.
   Future<void> answerOffer(ChatOffer offer, {required bool accept});
+
+  /// Makes the order of an accepted offer that has none yet.
+  Future<void> ensureOfferOrder(ChatOffer offer);
+
+  /// Asks the team for payment details for an order awaiting payment.
+  Future<void> requestPayment(ServiceOrder order);
 
   Future<void> markNoticeRead(ClientNotice notice);
 
@@ -57,6 +65,7 @@ class FirestoreClientRepository implements ClientRepository {
   @override
   final String userId;
   final FirestoreAttachmentStore _files;
+  late final _offerOrders = OfferOrders(db, userId);
   DateTime? _lastTyping;
 
   CollectionReference<Map<String, dynamic>> get _chats =>
@@ -255,11 +264,14 @@ class FirestoreClientRepository implements ClientRepository {
 
   @override
   Future<void> answerOffer(ChatOffer offer, {required bool accept}) =>
-      db.collection('offers').doc(offer.id).update({
-        'status': accept ? 'accepted' : 'declined',
-        'respondedAt': FieldValue.serverTimestamp(),
-        'teamSeen': false,
-      });
+      _offerOrders.answer(offer, accept: accept);
+
+  @override
+  Future<void> ensureOfferOrder(ChatOffer offer) => _offerOrders.ensure(offer);
+
+  @override
+  Future<void> requestPayment(ServiceOrder order) =>
+      _offerOrders.requestPayment(order.id);
 
   @override
   Future<void> markNoticeRead(ClientNotice notice) => db

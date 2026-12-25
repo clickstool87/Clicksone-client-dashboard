@@ -10,6 +10,7 @@ import 'header.dart';
 import 'inbox_section.dart';
 import 'open_link.dart';
 import 'orders_section.dart';
+import 'payment_dialog.dart';
 import 'side_panel.dart';
 
 /// The client dashboard: header, My orders and the inbox on the left, the
@@ -148,6 +149,12 @@ class _HomePageState extends State<HomePage> {
       orders: _orders,
       loaded: _ordersLoaded,
       onAsk: _askAboutOrder,
+      onPay: (order) => showOrderPayment(
+        context,
+        orderId: order.id,
+        repository: widget.repository,
+        initial: order,
+      ),
     );
     Widget inbox({double? height}) => KeyedSubtree(
       key: _inboxKey,
@@ -156,6 +163,9 @@ class _HomePageState extends State<HomePage> {
         chats: _chats,
         selected: _chat,
         offers: offers,
+        orders: _ordersLoaded
+            ? {for (final order in _orders) order.id: order}
+            : null,
         repository: widget.repository,
         onSelect: (id) => setState(() => _chat = id),
         draft: _draft,

@@ -33,6 +33,7 @@ class SidePanel extends StatelessWidget {
     final active = orders
         .where(
           (o) =>
+              o.status == OrderStatus.awaitingPayment ||
               o.status == OrderStatus.pending ||
               o.status == OrderStatus.inProgress ||
               o.status == OrderStatus.delivered,
@@ -42,7 +43,7 @@ class SidePanel extends StatelessWidget {
         .where((o) => o.status == OrderStatus.completed)
         .length;
     final spent = orders
-        .where((o) => o.status != OrderStatus.cancelled)
+        .where((o) => o.status != OrderStatus.cancelled && !o.awaitsPayment)
         .fold<int>(0, (sum, o) => sum + o.price);
     final delivered = orders
         .where((o) => o.status == OrderStatus.delivered)

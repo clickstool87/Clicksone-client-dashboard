@@ -158,9 +158,13 @@ class ClientService {
 /// When an order is due: the day it was placed plus its delivery days
 /// (e.g. "3 days"); null when the delivery time has no number.
 DateTime? dueDate(ServiceOrder order) {
+  // The delivery days of a custom offer start once it is paid.
+  if (order.awaitsPayment) return null;
   final match = RegExp(r'(\d+)').firstMatch(order.deliveryTime);
   if (match == null) return null;
-  return order.createdAt.add(Duration(days: int.parse(match.group(1)!)));
+  return (order.paidAt ?? order.createdAt).add(
+    Duration(days: int.parse(match.group(1)!)),
+  );
 }
 
 /// "Just now", "5 min", "3 h", "2 d" or the date.

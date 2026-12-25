@@ -5,11 +5,14 @@ import '../data/client_models.dart';
 import 'client_widgets.dart';
 
 /// Opens the details of an order the client made by accepting an offer.
-Future<void> showOfferOrder(BuildContext context, ChatOffer offer) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => _OfferOrder(offer: offer),
-    );
+Future<void> showOfferOrder(
+  BuildContext context,
+  ChatOffer offer, {
+  ServiceOrder? order,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _OfferOrder(offer: offer, order: order),
+);
 
 /// "#A1B2C3" from an id.
 String _number(String id) =>
@@ -19,14 +22,34 @@ String _number(String id) =>
 String _day(DateTime date) => formatOrderDate(date).split(',').first;
 
 class _OfferOrder extends StatelessWidget {
-  const _OfferOrder({required this.offer});
+  const _OfferOrder({required this.offer, this.order});
 
   final ChatOffer offer;
+
+  /// Null for an offer accepted before orders were made automatically.
+  final ServiceOrder? order;
+
+  OrderStatus get _status => order?.status ?? OrderStatus.awaitingPayment;
+
+  String get _message => switch (_status) {
+    OrderStatus.awaitingPayment =>
+      order?.paymentRequested == true
+          ? 'You asked for payment details. The Clicks Team will send them '
+                'in the chat.'
+          : 'Waiting for your payment. The Clicks Team starts once it is '
+                'confirmed.',
+    OrderStatus.pending ||
+    OrderStatus.inProgress => 'Paid. The Clicks Team is working on it.',
+    OrderStatus.delivered => 'Your order has been delivered.',
+    OrderStatus.completed => 'This order is completed.',
+    OrderStatus.cancelled => 'This order was cancelled.',
+  };
 
   @override
   Widget build(BuildContext context) {
     final started = offer.respondedAt ?? offer.createdAt;
-    final due = started.add(Duration(days: offer.deliveryDays));
+    // Delivery days count from the payment, not from accepting.
+    final due = order?.paidAt?.add(Duration(days: offer.deliveryDays));
     return Dialog(
       key: ValueKey('order-details-${offer.id}'),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -86,21 +109,20 @@ class _OfferOrder extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF2FBF6),
+                      color: _status.color.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFCDEBDB)),
+                      border: Border.all(
+                        color: _status.color.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.check_circle,
-                          color: OfferStatus.accepted.color,
-                        ),
+                        Icon(_status.icon, color: _status.color),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'You accepted this offer on ${_day(started)}. '
-                            'The Clicks Team is working on it.',
+                            _message,
+                            key: const ValueKey('order-message'),
                             style: const TextStyle(fontSize: 13, height: 1.4),
                           ),
                         ),
@@ -141,10 +163,14 @@ class _OfferOrder extends StatelessWidget {
                   const _Heading('Timeline'),
                   _Line(label: 'Offer sent', value: _day(offer.createdAt)),
                   _Line(label: 'Accepted', value: _day(started)),
+                  if (order?.paidAt case final paid?)
+                    _Line(label: 'Paid', value: _day(paid)),
                   _Line(
                     key: const ValueKey('order-due'),
                     label: 'Expected delivery',
-                    value: _day(due),
+                    value: due == null
+                        ? '${offer.deliveryDays} ${offer.deliveryDays == 1 ? 'day' : 'days'} after payment'
+                        : _day(due),
                     strong: true,
                   ),
                   if (offer.askRequirements)
