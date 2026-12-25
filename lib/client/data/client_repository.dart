@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../features/messages/data/chat_attachments.dart';
 import '../../features/orders/data/offer_orders.dart';
+import '../../features/orders/data/order_reviews.dart';
+import '../../features/orders/models/order_revision.dart' show watchRevisions;
 import 'client_models.dart';
 
 /// Everything the client dashboard reads and changes, on the same Firestore
@@ -51,6 +53,17 @@ abstract class ClientRepository {
   /// Asks the team for payment details for an order awaiting payment.
   Future<void> requestPayment(ServiceOrder order);
 
+  /// Asks for changes to a delivered custom order. Throws an
+  /// [OrderReviewException] when that is not possible (any more).
+  Future<void> requestRevision(ServiceOrder order, String description);
+
+  /// Accepts the delivery of a custom order, which completes it. Throws an
+  /// [OrderReviewException] when that is not possible (any more).
+  Future<void> acceptDelivery(ServiceOrder order);
+
+  /// The changes asked for on an order, newest first.
+  Stream<List<OrderRevision>> revisions(String orderId);
+
   Future<void> markNoticeRead(ClientNotice notice);
 
   /// The signed-in client's id.
@@ -66,6 +79,7 @@ class FirestoreClientRepository implements ClientRepository {
   final String userId;
   final FirestoreAttachmentStore _files;
   late final _offerOrders = OfferOrders(db, userId);
+  late final _reviews = OrderReviews(db, userId);
   DateTime? _lastTyping;
 
   CollectionReference<Map<String, dynamic>> get _chats =>
@@ -272,6 +286,17 @@ class FirestoreClientRepository implements ClientRepository {
   @override
   Future<void> requestPayment(ServiceOrder order) =>
       _offerOrders.requestPayment(order.id);
+
+  @override
+  Future<void> requestRevision(ServiceOrder order, String description) async =>
+      _reviews.requestRevision(order.id, description);
+
+  @override
+  Future<void> acceptDelivery(ServiceOrder order) => _reviews.accept(order.id);
+
+  @override
+  Stream<List<OrderRevision>> revisions(String orderId) =>
+      watchRevisions(db, orderId);
 
   @override
   Future<void> markNoticeRead(ClientNotice notice) => db

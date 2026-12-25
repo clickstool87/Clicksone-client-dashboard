@@ -58,6 +58,13 @@ class ServiceOrder {
     this.revisions,
     this.paidAt,
     this.paymentRequestedAt,
+    this.revisionsUsed = 0,
+    this.deliveredAt,
+    this.completedAt,
+    this.revisionRequestedAt,
+    this.lastReminderAt,
+    this.paymentDueAt,
+    this.teamSeen = true,
   });
 
   /// Reads a Firestore `orders` document. A server timestamp that has not
@@ -84,6 +91,16 @@ class ServiceOrder {
         revisions: (data['revisions'] as num?)?.toInt(),
         paidAt: dateFrom(data['paidAt']),
         paymentRequestedAt: dateFrom(data['paymentRequestedAt']),
+        revisionsUsed: ((data['revisionsUsed'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          1 << 30,
+        ),
+        deliveredAt: dateFrom(data['deliveredAt']),
+        completedAt: dateFrom(data['completedAt']),
+        revisionRequestedAt: dateFrom(data['revisionRequestedAt']),
+        lastReminderAt: dateFrom(data['lastReminderAt']),
+        paymentDueAt: dateFrom(data['paymentDueAt']),
+        teamSeen: data['teamSeen'] as bool? ?? true,
       );
 
   final String id;
@@ -120,6 +137,53 @@ class ServiceOrder {
   /// When the client asked for payment details.
   final DateTime? paymentRequestedAt;
 
+  /// Rounds of changes the client has asked for so far.
+  final int revisionsUsed;
+
+  /// When the team last delivered the work.
+  final DateTime? deliveredAt;
+
+  /// When the client accepted the delivery (or the team completed the order).
+  final DateTime? completedAt;
+
+  /// When the client last asked for changes.
+  final DateTime? revisionRequestedAt;
+
+  /// When the team last reminded the client to pay.
+  final DateTime? lastReminderAt;
+
+  /// A payment deadline, if one is ever set. Nothing sets one yet.
+  final DateTime? paymentDueAt;
+
+  /// False from the client accepting a delivery until the team has seen it.
+  final bool teamSeen;
+
+  /// Made from a custom offer. Only these have reviews and revisions.
+  bool get isCustom => offerId != null;
+
+  bool get isFinished =>
+      status == OrderStatus.completed || status == OrderStatus.cancelled;
+
+  /// Rounds of changes the accepted offer includes; none for packages.
+  int get revisionsAllowed => isCustom && (revisions ?? 0) > 0 ? revisions! : 0;
+
+  int get revisionsLeft =>
+      revisionsAllowed > revisionsUsed ? revisionsAllowed - revisionsUsed : 0;
+
+  /// Delivered and waiting for the client to accept it or ask for changes.
+  bool get canReview => isCustom && isPaid && status == OrderStatus.delivered;
+
+  bool get canRequestRevision => canReview && revisionsLeft > 0;
+
+  /// The client asked for changes that have not been delivered yet.
+  bool get revisionRequested {
+    final asked = revisionRequestedAt;
+    if (!isCustom || status != OrderStatus.inProgress || asked == null) {
+      return false;
+    }
+    return deliveredAt == null || !asked.isBefore(deliveredAt!);
+  }
+
   bool get isPaid => paymentStatus == 'paid';
 
   bool get awaitsPayment => status == OrderStatus.awaitingPayment;
@@ -143,6 +207,12 @@ class ServiceOrder {
     String? conversationId,
     String? paymentStatus,
     DateTime? paidAt,
+    int? revisionsUsed,
+    DateTime? deliveredAt,
+    DateTime? completedAt,
+    DateTime? revisionRequestedAt,
+    DateTime? lastReminderAt,
+    bool? teamSeen,
   }) => ServiceOrder(
     id: id,
     serviceId: serviceId,
@@ -163,6 +233,13 @@ class ServiceOrder {
     revisions: revisions,
     paidAt: paidAt ?? this.paidAt,
     paymentRequestedAt: paymentRequestedAt,
+    revisionsUsed: revisionsUsed ?? this.revisionsUsed,
+    deliveredAt: deliveredAt ?? this.deliveredAt,
+    completedAt: completedAt ?? this.completedAt,
+    revisionRequestedAt: revisionRequestedAt ?? this.revisionRequestedAt,
+    lastReminderAt: lastReminderAt ?? this.lastReminderAt,
+    paymentDueAt: paymentDueAt,
+    teamSeen: teamSeen ?? this.teamSeen,
   );
 }
 

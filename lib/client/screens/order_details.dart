@@ -38,9 +38,15 @@ class _OfferOrder extends StatelessWidget {
                 'in the chat.'
           : 'Waiting for your payment. The Clicks Team starts once it is '
                 'confirmed.',
+    OrderStatus.inProgress when order?.revisionRequested == true =>
+      'The Clicks Team is working on your revision.',
     OrderStatus.pending ||
     OrderStatus.inProgress => 'Paid. The Clicks Team is working on it.',
-    OrderStatus.delivered => 'Your order has been delivered.',
+    OrderStatus.delivered =>
+      order?.canReview == true
+          ? 'Your order has been delivered. Use "Review delivery" to accept '
+                'it or ask for changes.'
+          : 'Your order has been delivered.',
     OrderStatus.completed => 'This order is completed.',
     OrderStatus.cancelled => 'This order was cancelled.',
   };
@@ -173,6 +179,17 @@ class _OfferOrder extends StatelessWidget {
                         : _day(due),
                     strong: true,
                   ),
+                  if (order?.deliveredAt case final delivered?)
+                    _Line(label: 'Delivered', value: _day(delivered)),
+                  if (order != null && order!.revisionsUsed > 0)
+                    _Line(
+                      label: 'Revisions used',
+                      value:
+                          '${order!.revisionsUsed} of '
+                          '${order!.revisionsAllowed}',
+                    ),
+                  if (order?.completedAt case final completed?)
+                    _Line(label: 'Completed', value: _day(completed)),
                   if (offer.askRequirements)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
