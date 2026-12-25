@@ -41,21 +41,22 @@ class FirebaseClientAuth implements ClientAuth {
     var name = user.displayName?.trim() ?? '';
     DateTime? joined;
     try {
-      final doc = await ref.get();
-      final data = doc.data();
-      if (doc.exists && data != null) {
-        final saved = (data['name'] as String?)?.trim() ?? '';
-        if (saved.isNotEmpty) name = saved;
-        joined = dateFrom(data['createdAt']);
-      } else {
+      final data = await db.runTransaction((transaction) async {
+        final existing = await transaction.get(ref);
+        if (existing.exists) return existing.data();
         final fallback = name.isNotEmpty ? name : email.split('@').first;
-        await ref.set({
+        transaction.set(ref, {
           'name': fallback.length > 80 ? fallback.substring(0, 80) : fallback,
           'email': email,
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
-        joined = DateTime.now();
+        return null;
+      });
+      if (data != null) {
+        final saved = (data['name'] as String?)?.trim() ?? '';
+        if (saved.isNotEmpty) name = saved;
+        joined = dateFrom(data['createdAt']);
       }
     } on FirebaseException {
       // The profile is a nicety; the dashboard works without it.
@@ -82,15 +83,18 @@ class FirebaseClientAuth implements ClientAuth {
       email: email.trim(),
       password: password,
     );
-    final user = credential.user!;
+    return _verifiedClient(credential.user!);
+  }
+
+  Future<ClientUser> _verifiedClient(User user) async {
     if (!user.emailVerified) {
       try {
         await user.sendEmailVerification();
       } on FirebaseAuthException {
-        // Sent recently already.
+        // A previous request may already have sent the verification email.
       }
       await auth.signOut();
-      throw VerifyEmailFirst(email.trim());
+      throw VerifyEmailFirst(user.email ?? '');
     }
     return _client(user);
   }
@@ -100,7 +104,7 @@ class FirebaseClientAuth implements ClientAuth {
     final provider = GoogleAuthProvider()
       ..setCustomParameters({'prompt': 'select_account'});
     final credential = await auth.signInWithPopup(provider);
-    return _client(credential.user!);
+    return _verifiedClient(credential.user!);
   }
 
   @override
