@@ -20,6 +20,7 @@ enum OrderFilter {
     OrderFilter.all => true,
     OrderFilter.active =>
       order.awaitsPayment ||
+          order.canReview ||
           order.status == OrderStatus.pending ||
           order.status == OrderStatus.inProgress,
     OrderFilter.delivered => order.status == OrderStatus.delivered,
@@ -36,6 +37,7 @@ class OrdersSection extends StatefulWidget {
     required this.loaded,
     required this.onAsk,
     required this.onPay,
+    required this.onReview,
     super.key,
   });
 
@@ -47,6 +49,9 @@ class OrdersSection extends StatefulWidget {
 
   /// Opens the payment of an order awaiting payment.
   final ValueChanged<ServiceOrder> onPay;
+
+  /// Opens the review and progress of a custom offer's order.
+  final ValueChanged<ServiceOrder> onReview;
 
   @override
   State<OrdersSection> createState() => _OrdersSectionState();
@@ -177,6 +182,8 @@ class _OrdersSectionState extends State<OrdersSection> {
                                                     widget.onAsk(order),
                                                 onPay: () =>
                                                     widget.onPay(order),
+                                                onReview: () =>
+                                                    widget.onReview(order),
                                               )
                                             : _OrderCard(
                                                 order: order,
@@ -184,6 +191,8 @@ class _OrdersSectionState extends State<OrdersSection> {
                                                     widget.onAsk(order),
                                                 onPay: () =>
                                                     widget.onPay(order),
+                                                onReview: () =>
+                                                    widget.onReview(order),
                                               ),
                                     ],
                                   ),
@@ -283,11 +292,13 @@ class _OrderRow extends StatelessWidget {
     required this.order,
     required this.onAsk,
     required this.onPay,
+    required this.onReview,
   });
 
   final ServiceOrder order;
   final VoidCallback onAsk;
   final VoidCallback onPay;
+  final VoidCallback onReview;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -348,6 +359,11 @@ class _OrderRow extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: _PayButton(order: order, onPay: onPay),
                 )
+              : order.isCustom
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ReviewButton(order: order, onReview: onReview),
+                )
               : Text(
                   '${order.formattedPrice} · One payment',
                   style: const TextStyle(
@@ -378,11 +394,13 @@ class _OrderCard extends StatelessWidget {
     required this.order,
     required this.onAsk,
     required this.onPay,
+    required this.onReview,
   });
 
   final ServiceOrder order;
   final VoidCallback onAsk;
   final VoidCallback onPay;
+  final VoidCallback onReview;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -419,6 +437,8 @@ class _OrderCard extends StatelessWidget {
                   StatusChip(order.status),
                   if (order.awaitsPayment)
                     _PayButton(order: order, onPay: onPay)
+                  else if (order.isCustom)
+                    _ReviewButton(order: order, onReview: onReview)
                   else
                     Text(
                       order.formattedPrice,
@@ -462,6 +482,40 @@ class _PayButton extends StatelessWidget {
       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
     ),
   );
+}
+
+/// "Review" on a delivery that waits for the client's answer, else the price
+/// with the order's progress behind it.
+class _ReviewButton extends StatelessWidget {
+  const _ReviewButton({required this.order, required this.onReview});
+
+  final ServiceOrder order;
+  final VoidCallback onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = ValueKey('review-order-${order.id}');
+    const text = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700);
+    return order.canReview
+        ? FilledButton(
+            key: key,
+            onPressed: onReview,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: const Text('Review', style: text),
+          )
+        : TextButton(
+            key: key,
+            onPressed: onReview,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 34),
+              padding: EdgeInsets.zero,
+            ),
+            child: Text('${order.formattedPrice} · Details', style: text),
+          );
+  }
 }
 
 /// The due date, red when it has passed on an order still being made.

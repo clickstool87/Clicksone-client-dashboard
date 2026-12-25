@@ -9,6 +9,7 @@ import 'client_widgets.dart';
 import 'header.dart';
 import 'inbox_section.dart';
 import 'open_link.dart';
+import 'order_review_dialog.dart';
 import 'orders_section.dart';
 import 'payment_dialog.dart';
 import 'side_panel.dart';
@@ -116,7 +117,25 @@ class _HomePageState extends State<HomePage> {
     if (notice.conversationId.isNotEmpty) {
       _openInbox(chat: notice.conversationId);
     }
+    // A delivery to review or a payment to make opens straight away.
+    final order = _orders.where((o) => o.id == notice.orderId).firstOrNull;
+    if (order == null) return;
+    if (order.canReview && notice.title == 'Order delivered') {
+      await _review(order);
+    } else if (order.awaitsPayment && notice.title == 'Payment reminder') {
+      await _pay(order);
+    }
   }
+
+  Future<void> _review(ServiceOrder order) =>
+      showOrderReview(context, order: order, repository: widget.repository);
+
+  Future<void> _pay(ServiceOrder order) => showOrderPayment(
+    context,
+    orderId: order.id,
+    repository: widget.repository,
+    initial: order,
+  );
 
   void _askAboutOrder(ServiceOrder order) {
     final chat = _chats
@@ -149,12 +168,8 @@ class _HomePageState extends State<HomePage> {
       orders: _orders,
       loaded: _ordersLoaded,
       onAsk: _askAboutOrder,
-      onPay: (order) => showOrderPayment(
-        context,
-        orderId: order.id,
-        repository: widget.repository,
-        initial: order,
-      ),
+      onPay: _pay,
+      onReview: _review,
     );
     Widget inbox({double? height}) => KeyedSubtree(
       key: _inboxKey,

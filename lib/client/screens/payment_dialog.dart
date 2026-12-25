@@ -163,6 +163,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
         if (order.packageDetails.isNotEmpty)
           _Line('Includes', order.packageDetails),
         _Line('Delivery', '${order.deliveryTime} after payment'),
+        if (order.lastReminderAt case final at?)
+          _Line('Payment reminder', formatOrderDate(at)),
         const Divider(height: 22, color: Color(0xFFEDE8F8)),
         _Line('Total', order.formattedPrice, strong: true),
         const SizedBox(height: 14),

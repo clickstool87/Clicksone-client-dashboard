@@ -12,6 +12,7 @@ import '../data/client_repository.dart';
 import 'client_widgets.dart';
 import 'emoji_picker.dart';
 import 'order_details.dart';
+import 'order_review_dialog.dart';
 import 'payment_dialog.dart';
 
 /// The inbox: the client's chat with the Clicks Team, with photos and
@@ -483,6 +484,17 @@ class _InboxSectionState extends State<InboxSection> {
                               key: ValueKey('pay-${offer.id}'),
                               onPressed: () => _pay(offer),
                               child: Text('Pay ${offer.priceLabel}'),
+                            ),
+                          if (widget.orders?[offer.id] case final order?
+                              when order.canReview)
+                            FilledButton(
+                              key: ValueKey('review-${offer.id}'),
+                              onPressed: () => showOrderReview(
+                                context,
+                                order: order,
+                                repository: widget.repository,
+                              ),
+                              child: const Text('Review delivery'),
                             ),
                           if (offer.status == OfferStatus.accepted)
                             TextButton.icon(

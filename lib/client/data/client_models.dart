@@ -6,6 +6,7 @@ import '../../features/orders/models/service_order.dart';
 export '../../features/messages/models/chat_offer.dart';
 export '../../features/messages/models/conversation.dart'
     show MessageAttachment;
+export '../../features/orders/models/order_revision.dart' show OrderRevision;
 export '../../features/orders/models/service_order.dart'
     show OrderStatus, ServiceOrder, dateFrom, formatOrderDate;
 
@@ -160,6 +161,8 @@ class ClientService {
 DateTime? dueDate(ServiceOrder order) {
   // The delivery days of a custom offer start once it is paid.
   if (order.awaitsPayment) return null;
+  // The first date is past its use once the client asked for changes.
+  if (order.revisionRequested) return null;
   final match = RegExp(r'(\d+)').firstMatch(order.deliveryTime);
   if (match == null) return null;
   return (order.paidAt ?? order.createdAt).add(

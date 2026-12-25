@@ -164,6 +164,7 @@ class DemoClientRepository implements ClientRepository {
         price: offer.price,
         deliveryTime: '${offer.deliveryDays} days',
         requirements: '',
+        revisions: offer.revisions,
         status: OrderStatus.awaitingPayment,
         paymentStatus: 'unpaid',
         createdAt: DateTime.now(),
@@ -193,6 +194,65 @@ class DemoClientRepository implements ClientRepository {
     ),
   );
 
+  void teamDelivers(String id) => _change(
+    id,
+    (o) =>
+        o.copyWith(status: OrderStatus.delivered, deliveredAt: DateTime.now()),
+  );
+
+  void addNotice(ClientNotice notice) {
+    _notices.insert(0, notice);
+    _changed.add(null);
+  }
+
+  final _revisions = <String, List<OrderRevision>>{};
+
+  /// What the next review answer fails with, for tests.
+  Exception? reviewError;
+
+  void _failIfAsked() {
+    final error = reviewError;
+    reviewError = null;
+    if (error != null) throw error;
+  }
+
+  @override
+  Stream<List<OrderRevision>> revisions(String orderId) =>
+      _watch(() => List.of(_revisions[orderId] ?? const []));
+
+  @override
+  Future<void> requestRevision(ServiceOrder order, String description) async {
+    _failIfAsked();
+    _change(order.id, (o) {
+      (_revisions[o.id] ??= []).insert(
+        0,
+        OrderRevision(
+          number: o.revisionsUsed + 1,
+          description: description,
+          requestedAt: DateTime.now(),
+        ),
+      );
+      return o.copyWith(
+        status: OrderStatus.inProgress,
+        revisionsUsed: o.revisionsUsed + 1,
+        revisionRequestedAt: DateTime.now(),
+      );
+    });
+  }
+
+  @override
+  Future<void> acceptDelivery(ServiceOrder order) async {
+    _failIfAsked();
+    _change(
+      order.id,
+      (o) => o.copyWith(
+        status: OrderStatus.completed,
+        completedAt: DateTime.now(),
+        teamSeen: false,
+      ),
+    );
+  }
+
   @override
   Future<void> markNoticeRead(ClientNotice notice) async {
     final i = _notices.indexWhere((n) => n.id == notice.id);
@@ -204,6 +264,7 @@ class DemoClientRepository implements ClientRepository {
       type: notice.type,
       read: true,
       conversationId: notice.conversationId,
+      orderId: notice.orderId,
     );
     _changed.add(null);
   }
