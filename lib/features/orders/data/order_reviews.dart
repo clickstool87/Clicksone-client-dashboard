@@ -44,7 +44,7 @@ class OrderReviews {
     if (text.isEmpty || text.length > OrderRevision.maxLength) {
       throw const OrderReviewException('Please describe what to change.');
     }
-    return db.runTransaction((transaction) async {
+    return runOrderTransaction(db, (transaction) async {
       final ref = db.collection('orders').doc(orderId);
       final order = await _fresh(transaction, ref);
       if (!order.canRequestRevision) {
@@ -70,7 +70,9 @@ class OrderReviews {
   }
 
   /// Accepts the delivery: the order is completed.
-  Future<void> accept(String orderId) => db.runTransaction((transaction) async {
+  Future<void> accept(String orderId) => runOrderTransaction(db, (
+    transaction,
+  ) async {
     final ref = db.collection('orders').doc(orderId);
     final order = await _fresh(transaction, ref);
     transaction
@@ -92,4 +94,29 @@ class OrderReviews {
         'createdAt': FieldValue.serverTimestamp(),
       });
   });
+}
+
+/// Runs [change] as a Firestore transaction and lets its own exceptions
+/// through. In the browser, Firestore hands an exception thrown inside a
+/// transaction back as a JavaScript error, which no `on Exception` catches.
+Future<void> runOrderTransaction(
+  FirebaseFirestore db,
+  Future<void> Function(Transaction transaction) change,
+) async {
+  Exception? thrown;
+  try {
+    await db.runTransaction((transaction) async {
+      thrown = null;
+      try {
+        await change(transaction);
+      } on Exception catch (error) {
+        thrown = error;
+        rethrow;
+      }
+    });
+  } catch (_) {
+    final original = thrown;
+    if (original != null) throw original;
+    rethrow;
+  }
 }
