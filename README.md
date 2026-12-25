@@ -8,13 +8,14 @@ team's replies and offers show here straight away.
 
 ## What it shows
 
-- **Header**: Clicksone logo and name; Dashboard; Services (hover for all 14
+- **Header**: official ClicksOne website logo; Dashboard; Services (hover for all 14
   services); Growth & Marketing (portfolio, Instagram and website links); the
   bell with the client's notifications; the client's name with Log out.
 - **My orders**: a filter (Active, All, Delivered, Completed, Cancelled) and
   each order with its service picture, status, due date and price.
-- **Inbox**: the client's chat with the Clicks Team, with photos and files,
-  emoji and reactions. The team's custom offers show as cards with Accept and
+- **Inbox**: the client's chat with the ClicksOne Team, with photos and files,
+  emoji and reactions. Files are limited to 5 MB each. The team's custom offers
+  show as cards with Accept and
   Decline. The first message starts the chat if there is none yet.
 - **Side panel**: a welcome, the client's numbers (active orders, invested so
   far, completed, unread messages), popular services and a help card.

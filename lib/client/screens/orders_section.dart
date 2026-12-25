@@ -161,8 +161,8 @@ class _OrdersSectionState extends State<OrdersSection> {
                           : shown.isEmpty
                           ? _Empty(
                               text: widget.orders.isEmpty
-                                  ? 'You have no orders yet. Ask the Clicks '
-                                        'Team in the inbox about what you need.'
+                                  ? 'You have no orders yet. Ask the '
+                                        'ClicksOne Team in the inbox about what you need.'
                                   : 'No ${_filter.label.toLowerCase()} orders.',
                             )
                           : Column(

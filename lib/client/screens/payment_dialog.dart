@@ -133,7 +133,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
         icon: Icons.forum_outlined,
         title: 'Payment details requested',
         body:
-            'Nothing has been charged. The Clicks Team will send you the '
+            'Nothing has been charged. The ClicksOne Team will send you the '
             'payment details in your inbox and start once your payment '
             'arrives.',
       );
@@ -143,7 +143,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
       PaymentOutcome.failed =>
         cards
             ? 'The payment did not go through. Please try again.'
-            : 'Could not reach the Clicks Team. Please try again.',
+            : 'Could not reach the ClicksOne Team. Please try again.',
       PaymentOutcome.cancelled =>
         'Payment cancelled. Nothing was charged; your order is still waiting.',
       _ => null,
@@ -178,7 +178,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
         ],
         if (!cards) ...[
           const Text(
-            'Card payment is not available yet. The Clicks Team will send you '
+            'Card payment is not available yet. The ClicksOne Team will send you '
             'the payment details in your inbox. Nothing is charged now.',
             key: ValueKey('payment-by-team'),
             style: TextStyle(

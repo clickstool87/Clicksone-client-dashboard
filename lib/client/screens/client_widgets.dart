@@ -79,7 +79,7 @@ class InitialsAvatar extends StatelessWidget {
   );
 }
 
-/// The Clicks Team's mark: the Clicksone emblem in a circle.
+/// The ClicksOne Team's mark: the Clicksone emblem in a circle.
 class TeamAvatar extends StatelessWidget {
   const TeamAvatar({this.size = 40, super.key});
 

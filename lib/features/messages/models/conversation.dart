@@ -10,7 +10,7 @@ class Conversation {
     this.kind = 'direct',
   });
 
-  /// "team" is the customer's single Clicks Team thread (orange "C" avatar).
+  /// "team" is the customer's single ClicksOne Team thread (orange "C" avatar).
   final String kind;
 
   bool get isTeam => kind == 'team';

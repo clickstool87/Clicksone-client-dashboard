@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:clicksone_client_dashboard/client/data/client_auth.dart';
 import 'package:clicksone_client_dashboard/client/data/client_models.dart';
 import 'package:clicksone_client_dashboard/client/data/client_repository.dart';
+import 'package:clicksone_client_dashboard/features/messages/data/chat_attachments.dart';
 
 /// Sample data for tests only (the dashboard itself always uses the live
 /// Firestore data). Changes stay in memory.
@@ -54,7 +55,11 @@ class DemoClientRepository implements ClientRepository {
     const id = 'new-chat';
     _chats.insert(
       0,
-      ClientChat(id: id, title: 'Clicks Team', lastMessageAt: DateTime.now()),
+      ClientChat(
+        id: id,
+        title: 'ClicksOne Team',
+        lastMessageAt: DateTime.now(),
+      ),
     );
     return id;
   }
@@ -82,9 +87,15 @@ class DemoClientRepository implements ClientRepository {
     required String mime,
     required Uint8List bytes,
     required bool isImage,
+    AttachmentUpload? upload,
   }) async {
-    final id = _ensureChat(chatId);
-    final fileId = 'f${_files.length}';
+    if (bytes.length > maxAttachmentBytes) throw const AttachmentTooBig();
+    final id = _ensureChat(upload?.conversationId ?? chatId);
+    final fileId = upload?.id ?? 'f${_files.length}';
+    upload?.conversationId = id;
+    upload?.id = fileId;
+    upload?.progress.value = 1;
+    if (_files.containsKey(fileId)) return id;
     _files[fileId] = bytes;
     final list = _messages.putIfAbsent(id, () => []);
     final file = MessageAttachment(
@@ -350,7 +361,7 @@ class DemoClientRepository implements ClientRepository {
     _notices.add(
       ClientNotice(
         id: 'n1',
-        title: 'New custom offer from Clicks Team',
+        title: 'New custom offer from ClicksOne Team',
         body: 'Sent you a custom offer',
         at: _now.subtract(const Duration(minutes: 5)),
         type: 'message',

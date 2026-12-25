@@ -13,14 +13,14 @@ import 'client_models.dart';
 abstract class ClientRepository {
   Stream<List<ServiceOrder>> orders();
 
-  /// The client's chats with the Clicks Team, latest first.
+  /// The client's chats with the ClicksOne Team, latest first.
   Stream<List<ClientChat>> chats();
   Stream<List<ClientMessage>> messages(String chatId);
   Stream<List<ChatOffer>> offers();
   Stream<List<ClientNotice>> notices();
   Stream<List<ClientService>> services();
 
-  /// Sends [text] in [chatId], or starts the chat with the Clicks Team when
+  /// Sends [text] in [chatId], or starts the chat with the ClicksOne Team when
   /// there is none yet. Returns the chat's id.
   Future<String> send(String? chatId, String text);
 
@@ -30,6 +30,7 @@ abstract class ClientRepository {
     required String mime,
     required Uint8List bytes,
     required bool isImage,
+    AttachmentUpload? upload,
   });
 
   Future<Uint8List> attachmentBytes(String chatId, MessageAttachment file);
@@ -171,13 +172,13 @@ class FirestoreClientRepository implements ClientRepository {
         return [for (final item in list) item.service];
       });
 
-  /// The chat to write in: [chatId], or a new chat with the Clicks Team.
+  /// The chat to write in: [chatId], or a new chat with the ClicksOne Team.
   Future<String> _chatFor(String? chatId, String firstText) async {
     if (chatId != null) return chatId;
     final ref = _chats.doc();
     await ref.set({
       'userId': userId,
-      'title': 'Clicks Team',
+      'title': teamName,
       'lastMessage': firstText,
       'lastMessageAt': FieldValue.serverTimestamp(),
       'lastSenderRole': 'customer',
@@ -195,19 +196,34 @@ class FirestoreClientRepository implements ClientRepository {
     MessageAttachment? attachment,
   }) async {
     final ref = _chats.doc(chatId);
-    await ref.collection('messages').add({
+    final messages = ref.collection('messages');
+    final message = <String, dynamic>{
       'senderId': userId,
       'senderRole': 'customer',
       'text': text,
       'attachment': ?attachment?.toMap(),
       'createdAt': FieldValue.serverTimestamp(),
-    });
-    await ref.update({
+    };
+    final summary = <String, dynamic>{
       'lastMessage': preview,
       'lastMessageAt': FieldValue.serverTimestamp(),
       'lastSenderRole': 'customer',
       'unreadForUser': 0,
       'unreadForTeam': FieldValue.increment(1),
+    };
+    if (attachment == null) {
+      await messages.add(message);
+      await ref.update(summary);
+      return;
+    }
+
+    // The uploaded file also identifies the message. Commit both the message
+    // and its unread count once, even if the first reply from Firestore is lost.
+    final attachmentMessage = messages.doc(attachment.id);
+    await db.runTransaction((transaction) async {
+      if ((await transaction.get(attachmentMessage)).exists) return;
+      transaction.set(attachmentMessage, message);
+      transaction.update(ref, summary);
     });
   }
 
@@ -226,10 +242,17 @@ class FirestoreClientRepository implements ClientRepository {
     required String mime,
     required Uint8List bytes,
     required bool isImage,
+    AttachmentUpload? upload,
   }) async {
+    if (bytes.length > maxAttachmentBytes) throw const AttachmentTooBig();
     final preview = isImage ? 'Sent a photo' : 'Sent a file: $name';
-    final id = await _chatFor(chatId, preview);
-    final (fileId, parts) = await _files.save(id, userId, bytes);
+    final id = await _chatFor(upload?.conversationId ?? chatId, preview);
+    final (fileId, parts) = await _files.save(
+      id,
+      userId,
+      bytes,
+      upload: upload,
+    );
     final attachment = MessageAttachment(
       id: fileId,
       name: name.length > 120 ? name.substring(name.length - 120) : name,
@@ -243,7 +266,7 @@ class FirestoreClientRepository implements ClientRepository {
       text: attachment.fallbackText,
       preview: preview,
       attachment: attachment,
-    );
+    ).timeout(const Duration(seconds: 60));
     return id;
   }
 

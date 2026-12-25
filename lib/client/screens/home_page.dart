@@ -296,7 +296,7 @@ class _ServiceDialog extends StatelessWidget {
             ],
             const SizedBox(height: 12),
             const Text(
-              'Tell the Clicks Team what you need. They will reply in your '
+              'Tell the ClicksOne Team what you need. They will reply in your '
               'inbox and can send you a custom offer.',
               textAlign: TextAlign.center,
               style: TextStyle(height: 1.4),
