@@ -653,9 +653,9 @@ class _InboxSectionState extends State<InboxSection> {
                 minLines: 1,
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
-                onChanged: (_) {
+                onChanged: (text) {
                   final chat = _chat;
-                  if (chat != null) {
+                  if (chat != null && text.trim().isNotEmpty) {
                     unawaited(widget.repository.typing(chat.id));
                   }
                 },
