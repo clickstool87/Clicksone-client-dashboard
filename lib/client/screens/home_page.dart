@@ -43,12 +43,20 @@ class _HomePageState extends State<HomePage> {
   final _draft = ValueNotifier<String?>(null);
   final _inboxKey = GlobalKey();
   final _subscriptions = <StreamSubscription<Object?>>[];
+  late final Timer _typingClock;
+  bool _typingShown = false;
 
   @override
   void initState() {
     super.initState();
     final repository = widget.repository;
     void quiet(Object _) {}
+    // Nothing arrives when someone stops typing: hide "Typing..." in time.
+    _typingClock = Timer.periodic(const Duration(seconds: 1), (_) {
+      final typing = _chats.any((chat) => chat.teamTyping);
+      if (_typingShown && !typing) setState(() {});
+      _typingShown = typing;
+    });
     _subscriptions
       ..add(
         repository.orders().listen(
@@ -61,7 +69,10 @@ class _HomePageState extends State<HomePage> {
       )
       ..add(
         repository.chats().listen(
-          (chats) => setState(() => _chats = chats),
+          (chats) => setState(() {
+            _chats = chats;
+            _typingShown = chats.any((chat) => chat.teamTyping);
+          }),
           onError: quiet,
         ),
       )
@@ -89,6 +100,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _typingClock.cancel();
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }

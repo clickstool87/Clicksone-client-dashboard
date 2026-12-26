@@ -76,10 +76,14 @@ class ClientChat {
   final int unreadForUser;
   final DateTime? teamTypingAt;
 
-  /// The team typed in the last few seconds.
+  /// The team typed in the last few seconds. Sending clears [teamTypingAt].
   bool get teamTyping {
     final at = teamTypingAt;
-    return at != null && DateTime.now().difference(at).inSeconds < 6;
+    if (at == null) return false;
+    // Allows a little clock difference between this computer and the server.
+    final age = DateTime.now().difference(at);
+    return age < const Duration(seconds: 6) &&
+        age > const Duration(seconds: -30);
   }
 }
 

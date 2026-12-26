@@ -144,7 +144,10 @@ class DemoClientRepository implements ClientRepository {
   }
 
   @override
-  Future<void> typing(String chatId) async {}
+  Future<void> typing(String chatId) async => typingSent.add(chatId);
+
+  /// Typing signals sent, for tests.
+  final typingSent = <String>[];
 
   @override
   Future<void> answerOffer(ChatOffer offer, {required bool accept}) async {
