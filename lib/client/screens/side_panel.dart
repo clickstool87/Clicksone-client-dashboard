@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -63,103 +64,93 @@ class SidePanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Panel(
-          padding: const EdgeInsets.all(18),
+          padding: EdgeInsets.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  InitialsAvatar(user.initials, size: 46),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              _ProfileGreeting(user: user),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 11, 16, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          'Hi, ${user.firstName}',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
+                        const Expanded(
+                          child: Text(
+                            'Profile strength',
+                            style: TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
                         Text(
-                          user.joinedAt == null
-                              ? 'Clicksone client'
-                              : 'Client since ${_monthYear(user.joinedAt!)}',
-                          style: const TextStyle(
-                            color: ClicksoneColors.mutedText,
-                            fontSize: 12,
-                          ),
+                          '$done/${steps.length}',
+                          key: const ValueKey('profile-strength'),
+                          style: TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Profile strength',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  Text(
-                    '$done/${steps.length}',
-                    key: const ValueKey('profile-strength'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: done / steps.length,
-                  minHeight: 7,
-                  backgroundColor: const Color(0xFFEDE8F8),
-                  color: ClicksoneColors.purple,
-                ),
-              ),
-              const SizedBox(height: 10),
-              for (final (label, ok) in steps)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    children: [
-                      Icon(
-                        ok ? Icons.check_circle : Icons.radio_button_unchecked,
-                        size: 16,
-                        color: ok
-                            ? OfferStatus.accepted.color
-                            : ClicksoneColors.mutedText,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: ok
-                                ? ClicksoneColors.text
-                                : ClicksoneColors.mutedText,
+                    const SizedBox(height: 8),
+                    Semantics(
+                      label: 'Profile strength',
+                      value: '$done of ${steps.length} complete',
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: ColoredBox(
+                          color: context.colors.primarySoft,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: done / steps.length,
+                              child: const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: brandGradient,
+                                ),
+                                child: SizedBox(height: 7),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final (label, ok) in steps)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              ok
+                                  ? Icons.check_circle
+                                  : Icons.radio_button_unchecked,
+                              size: 15,
+                              color: ok
+                                  ? context.colors.success
+                                  : context.colors.mutedText,
+                            ),
+                            const SizedBox(width: 7),
+                            Flexible(
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: ok
+                                      ? context.colors.text
+                                      : context.colors.mutedText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 14),
         Panel(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(15),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -174,6 +165,8 @@ class SidePanel extends StatelessWidget {
                     child: _Stat(
                       key: const ValueKey('stat-active'),
                       label: 'Active orders',
+                      icon: Icons.work_outline_rounded,
+                      accent: context.colors.accentText,
                       value: '$active',
                     ),
                   ),
@@ -182,6 +175,10 @@ class SidePanel extends StatelessWidget {
                     child: _Stat(
                       key: const ValueKey('stat-spent'),
                       label: 'Invested so far',
+                      icon: Icons.storage_rounded,
+                      accent: context.colors.isDark
+                          ? const Color(0xFFFFA1D7)
+                          : const Color(0xFFC0006B),
                       value: '\$$spent',
                     ),
                   ),
@@ -194,6 +191,8 @@ class SidePanel extends StatelessWidget {
                     child: _Stat(
                       key: const ValueKey('stat-completed'),
                       label: 'Completed',
+                      icon: Icons.task_alt_rounded,
+                      accent: context.colors.success,
                       value: '$completed',
                     ),
                   ),
@@ -202,6 +201,10 @@ class SidePanel extends StatelessWidget {
                     child: _Stat(
                       key: const ValueKey('stat-delivered'),
                       label: 'Ready to review',
+                      icon: Icons.schedule_rounded,
+                      accent: context.colors.isDark
+                          ? context.colors.warning
+                          : const Color(0xFF9E4D00),
                       value: '$delivered',
                     ),
                   ),
@@ -213,7 +216,7 @@ class SidePanel extends StatelessWidget {
         if (popular.isNotEmpty) ...[
           const SizedBox(height: 14),
           Panel(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(15),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -222,10 +225,10 @@ class SidePanel extends StatelessWidget {
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Ask the team and get a custom offer.',
                   style: TextStyle(
-                    color: ClicksoneColors.mutedText,
+                    color: context.colors.mutedText,
                     fontSize: 13,
                   ),
                 ),
@@ -251,7 +254,7 @@ class SidePanel extends StatelessWidget {
                               children: [
                                 Text(
                                   service.title,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontWeight: FontWeight.w700,
                                     fontSize: 13,
                                   ),
@@ -259,17 +262,17 @@ class SidePanel extends StatelessWidget {
                                 if (service.specialistName.isNotEmpty)
                                   Text(
                                     'With ${service.specialistName}',
-                                    style: const TextStyle(
-                                      color: ClicksoneColors.mutedText,
+                                    style: TextStyle(
+                                      color: context.colors.mutedText,
                                       fontSize: 12,
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right,
-                            color: ClicksoneColors.mutedText,
+                            color: context.colors.mutedText,
                           ),
                         ],
                       ),
@@ -282,6 +285,59 @@ class SidePanel extends StatelessWidget {
       ],
     );
   }
+}
+
+class _ProfileGreeting extends StatelessWidget {
+  const _ProfileGreeting({required this.user});
+
+  final ClientUser user;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    key: const ValueKey('profile-greeting'),
+    decoration: const BoxDecoration(gradient: brandGradient),
+    child: CustomPaint(
+      painter: const _GreetingCurves(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Row(
+          children: [
+            InitialsAvatar(
+              user.initials,
+              size: 44,
+              color: const Color(0x43FFFFFF),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Hi, ${user.firstName}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    user.joinedAt == null
+                        ? 'Clicksone client'
+                        : 'Client since ${_monthYear(user.joinedAt!)}',
+                    style: const TextStyle(
+                      color: Color(0xFFF9EFFF),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   static String _monthYear(DateTime at) {
     const months = [
@@ -293,47 +349,86 @@ class SidePanel extends StatelessWidget {
   }
 }
 
+class _GreetingCurves extends CustomPainter {
+  const _GreetingCurves();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0x25FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25;
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width * 0.52, 0)
+        ..quadraticBezierTo(
+          size.width * 0.91,
+          size.height * 0.12,
+          size.width * 0.95,
+          size.height,
+        ),
+      paint,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width * 0.63, size.height)
+        ..quadraticBezierTo(
+          size.width * 0.92,
+          size.height * 0.32,
+          size.width,
+          size.height * 0.38,
+        ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GreetingCurves oldDelegate) => false;
+}
+
 class _Stat extends StatelessWidget {
   const _Stat({
     required this.label,
     required this.value,
-    this.onTap,
+    required this.icon,
+    required this.accent,
     super.key,
   });
 
   final String label;
   final String value;
-  final VoidCallback? onTap;
+  final IconData icon;
+  final Color accent;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(14),
-    child: Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFEDE8F8)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: ClicksoneColors.mutedText,
-              fontSize: 12,
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+    decoration: BoxDecoration(
+      color: context.colors.surfaceMuted,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: context.colors.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 18, color: accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(color: context.colors.mutedText, fontSize: 11),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        ),
+      ],
     ),
   );
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -90,8 +90,8 @@ class _OfferOrder extends StatelessWidget {
                         Text(
                           'Order ${_number(offer.id)}'
                           '${offer.specialistName.isEmpty ? '' : ' · with ${offer.specialistName}'}',
-                          style: const TextStyle(
-                            color: ClicksoneColors.mutedText,
+                          style: TextStyle(
+                            color: context.colors.mutedText,
                             fontSize: 13,
                           ),
                         ),
@@ -106,7 +106,7 @@ class _OfferOrder extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFEDE8F8)),
+            Divider(height: 1, color: context.colors.border),
             Flexible(
               child: ListView(
                 shrinkWrap: true,
@@ -123,7 +123,10 @@ class _OfferOrder extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Icon(_status.icon, color: _status.color),
+                        Icon(
+                          _status.icon,
+                          color: context.colors.readableStatus(_status.color),
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
@@ -153,13 +156,13 @@ class _OfferOrder extends StatelessWidget {
                         ...offer.includes,
                       ])
                         Chip(
-                          avatar: const Icon(
+                          avatar: Icon(
                             Icons.check_rounded,
                             size: 16,
-                            color: ClicksoneColors.purple,
+                            color: context.colors.accentText,
                           ),
                           label: Text(item),
-                          backgroundColor: ClicksoneColors.purpleSoft,
+                          backgroundColor: context.colors.primarySoft,
                           side: BorderSide.none,
                           labelStyle: const TextStyle(fontSize: 12),
                         ),
@@ -191,13 +194,13 @@ class _OfferOrder extends StatelessWidget {
                   if (order?.completedAt case final completed?)
                     _Line(label: 'Completed', value: _day(completed)),
                   if (offer.askRequirements)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
                         'The team will ask you for your project details in '
                         'the chat.',
                         style: TextStyle(
-                          color: ClicksoneColors.mutedText,
+                          color: context.colors.mutedText,
                           fontSize: 12,
                         ),
                       ),
@@ -207,9 +210,9 @@ class _OfferOrder extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFAF8FF),
+                      color: context.colors.surfaceMuted,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFEDE8F8)),
+                      border: Border.all(color: context.colors.border),
                     ),
                     child: Column(
                       children: [
@@ -217,7 +220,7 @@ class _OfferOrder extends StatelessWidget {
                           label: offer.serviceTitle,
                           value: offer.priceLabel,
                         ),
-                        const Divider(height: 20, color: Color(0xFFEDE8F8)),
+                        Divider(height: 20, color: context.colors.border),
                         _Line(
                           key: const ValueKey('order-total'),
                           label: 'Total · one payment',
@@ -273,7 +276,7 @@ class _Line extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: strong ? ClicksoneColors.text : ClicksoneColors.mutedText,
+              color: strong ? context.colors.text : context.colors.mutedText,
               fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
               fontSize: 13.5,
             ),

@@ -194,7 +194,7 @@ class OfferCard extends StatelessWidget {
                             ? pendingLabel!
                             : status.label,
                         style: TextStyle(
-                          color: status.color,
+                          color: colors.readableStatus(status.color),
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),

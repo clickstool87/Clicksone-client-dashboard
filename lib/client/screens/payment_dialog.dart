@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../../features/payments/order_payments.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
@@ -165,24 +165,24 @@ class _PaymentDialogState extends State<PaymentDialog> {
         _Line('Delivery', '${order.deliveryTime} after payment'),
         if (order.lastReminderAt case final at?)
           _Line('Payment reminder', formatOrderDate(at)),
-        const Divider(height: 22, color: Color(0xFFEDE8F8)),
+        Divider(height: 22, color: context.colors.border),
         _Line('Total', order.formattedPrice, strong: true),
         const SizedBox(height: 14),
         if (notice != null) ...[
           Text(
             notice,
             key: const ValueKey('payment-notice'),
-            style: const TextStyle(color: Color(0xFFD64545), height: 1.4),
+            style: TextStyle(color: context.colors.danger, height: 1.4),
           ),
           const SizedBox(height: 14),
         ],
         if (!cards) ...[
-          const Text(
+          Text(
             'Card payment is not available yet. The ClicksOne Team will send you '
             'the payment details in your inbox. Nothing is charged now.',
             key: ValueKey('payment-by-team'),
             style: TextStyle(
-              color: ClicksoneColors.mutedText,
+              color: context.colors.mutedText,
               fontSize: 13,
               height: 1.4,
             ),
@@ -223,7 +223,7 @@ class _Line extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: ClicksoneColors.mutedText)),
+        Text(label, style: TextStyle(color: context.colors.mutedText)),
         const SizedBox(width: 16),
         Expanded(
           child: Text(
@@ -245,12 +245,12 @@ class _Result extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.body,
-    this.color = ClicksoneColors.purple,
+    this.color,
     super.key,
   });
 
   final IconData icon;
-  final Color color;
+  final Color? color;
   final String title;
   final String body;
 
@@ -258,7 +258,13 @@ class _Result extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(icon, size: 56, color: color),
+      Icon(
+        icon,
+        size: 56,
+        color: color == null
+            ? context.colors.accentText
+            : context.colors.readableStatus(color!),
+      ),
       const SizedBox(height: 14),
       Text(
         title,
@@ -269,7 +275,7 @@ class _Result extends StatelessWidget {
       Text(
         body,
         textAlign: TextAlign.center,
-        style: const TextStyle(color: ClicksoneColors.mutedText, height: 1.45),
+        style: TextStyle(color: context.colors.mutedText, height: 1.45),
       ),
       const SizedBox(height: 20),
       FilledButton(

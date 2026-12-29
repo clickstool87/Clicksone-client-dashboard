@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -18,6 +19,7 @@ class ClientHeader extends StatelessWidget {
     required this.onNotice,
     required this.onClearNotices,
     required this.onLogOut,
+    this.onToggleTheme,
     super.key,
   });
 
@@ -29,17 +31,18 @@ class ClientHeader extends StatelessWidget {
   final ValueChanged<ClientNotice> onNotice;
   final VoidCallback onClearNotices;
   final VoidCallback onLogOut;
+  final VoidCallback? onToggleTheme;
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 900;
+    final compact = width < 1060;
     return Container(
-      height: 72,
+      height: 68,
       padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 28),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFEDE8F8))),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        border: Border(bottom: BorderSide(color: context.colors.border)),
       ),
       child: Row(
         children: [
@@ -52,7 +55,7 @@ class ClientHeader extends StatelessWidget {
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
             semanticLabel: 'ClicksOne',
-            errorBuilder: (_, _, _) => const SizedBox(width: 141),
+            errorBuilder: (_, _, _) => SizedBox(width: width < 350 ? 112 : 141),
           ),
           SizedBox(width: compact ? 8 : 36),
           Expanded(
@@ -106,6 +109,39 @@ class ClientHeader extends StatelessWidget {
                     ],
                   ),
           ),
+          if (onToggleTheme case final toggle?)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: IconButton(
+                key: const ValueKey('client-theme-toggle'),
+                tooltip: context.colors.isDark
+                    ? 'Switch to light mode'
+                    : 'Switch to dark mode',
+                onPressed: toggle,
+                style: IconButton.styleFrom(
+                  backgroundColor: context.colors.primarySoft,
+                  foregroundColor: context.colors.isDark
+                      ? const Color(0xFFFFD680)
+                      : context.colors.accentText,
+                  fixedSize: const Size.square(40),
+                  padding: EdgeInsets.zero,
+                ),
+                icon: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: context.colors.isDark
+                      ? const Icon(
+                          Icons.wb_sunny_rounded,
+                          key: ValueKey('sun'),
+                          size: 20,
+                        )
+                      : const Icon(
+                          Icons.dark_mode_outlined,
+                          key: ValueKey('moon'),
+                          size: 20,
+                        ),
+                ),
+              ),
+            ),
           _Bell(notices: notices, onOpen: onNotice, onClear: onClearNotices),
           const SizedBox(width: 8),
           PopupMenuButton<String>(
@@ -123,16 +159,16 @@ class ClientHeader extends StatelessWidget {
                   children: [
                     Text(
                       user.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: ClicksoneColors.text,
+                        color: context.colors.text,
                       ),
                     ),
                     Text(
                       user.email,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ClicksoneColors.mutedText,
+                      style: TextStyle(
+                        color: context.colors.mutedText,
                         fontSize: 12,
                       ),
                     ),
@@ -183,24 +219,30 @@ class _NavLabel extends StatelessWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    decoration: BoxDecoration(
-      border: Border(
-        bottom: BorderSide(
-          color: selected ? ClicksoneColors.purple : Colors.transparent,
-          width: 2,
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: selected ? context.colors.text : context.colors.mutedText,
+          ),
         ),
       ),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        color: selected ? ClicksoneColors.text : ClicksoneColors.mutedText,
-      ),
-    ),
+      if (selected)
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 2,
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: brandGradient),
+          ),
+        ),
+    ],
   );
 }
 
@@ -263,8 +305,8 @@ class _HoverMenuState extends State<_HoverMenu> {
     controller: _controller,
     alignmentOffset: const Offset(-12, 10),
     style: MenuStyle(
-      backgroundColor: const WidgetStatePropertyAll(Colors.white),
-      elevation: const WidgetStatePropertyAll(8),
+      backgroundColor: WidgetStatePropertyAll(context.colors.surface),
+      elevation: WidgetStatePropertyAll(8),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
@@ -303,8 +345,8 @@ class _HoverMenuState extends State<_HoverMenu> {
                             if (item.subtitle != null)
                               Text(
                                 item.subtitle!,
-                                style: const TextStyle(
-                                  color: ClicksoneColors.mutedText,
+                                style: TextStyle(
+                                  color: context.colors.mutedText,
                                   fontSize: 12,
                                 ),
                               ),
@@ -333,16 +375,16 @@ class _HoverMenuState extends State<_HoverMenu> {
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: controller.isOpen
-                    ? ClicksoneColors.purple
-                    : ClicksoneColors.text,
+                    ? context.colors.accentText
+                    : context.colors.text,
               ),
             ),
             Icon(
               controller.isOpen ? Icons.expand_less : Icons.expand_more,
               size: 20,
               color: controller.isOpen
-                  ? ClicksoneColors.purple
-                  : ClicksoneColors.text,
+                  ? context.colors.accentText
+                  : context.colors.text,
             ),
           ],
         ),
@@ -412,23 +454,23 @@ class _CompanyIcon extends StatelessWidget {
     width: 24,
     child: Center(
       child: switch (label) {
-        'Instagram' => const Icon(
+        'Instagram' => Icon(
           Icons.camera_alt_outlined,
           size: 19,
-          color: ClicksoneColors.purple,
+          color: context.colors.accentText,
         ),
-        'Behance' => const Text(
+        'Behance' => Text(
           'Bē',
           style: TextStyle(
             fontSize: 15,
-            color: ClicksoneColors.purple,
+            color: context.colors.accentText,
             fontWeight: FontWeight.w900,
           ),
         ),
-        _ => const Icon(
+        _ => Icon(
           Icons.language_rounded,
           size: 20,
-          color: ClicksoneColors.purple,
+          color: context.colors.accentText,
         ),
       },
     ),
@@ -464,7 +506,7 @@ class _BellState extends State<_Bell> {
       alignmentOffset: const Offset(0, 8),
       style: MenuStyle(
         alignment: AlignmentDirectional.bottomEnd,
-        backgroundColor: const WidgetStatePropertyAll(Colors.white),
+        backgroundColor: WidgetStatePropertyAll(context.colors.surface),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
@@ -498,15 +540,15 @@ class _BellState extends State<_Bell> {
                   ],
                 ),
               ),
-              const Divider(height: 1),
+              Divider(height: 1),
               if (notices.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                   child: Column(
                     children: [
                       Icon(
                         Icons.notifications_off_outlined,
-                        color: ClicksoneColors.purple,
+                        color: context.colors.accentText,
                         size: 28,
                       ),
                       SizedBox(height: 10),
@@ -574,7 +616,7 @@ class _NoticeRow extends StatelessWidget {
           width: 8,
           height: 8,
           decoration: BoxDecoration(
-            color: notice.read ? Colors.transparent : ClicksoneColors.purple,
+            color: notice.read ? Colors.transparent : context.colors.accentText,
             shape: BoxShape.circle,
           ),
         ),
@@ -595,17 +637,11 @@ class _NoticeRow extends StatelessWidget {
                 notice.body,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: ClicksoneColors.mutedText,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: context.colors.mutedText, fontSize: 12),
               ),
               Text(
                 timeAgo(notice.at),
-                style: const TextStyle(
-                  color: ClicksoneColors.mutedText,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: context.colors.mutedText, fontSize: 11),
               ),
             ],
           ),

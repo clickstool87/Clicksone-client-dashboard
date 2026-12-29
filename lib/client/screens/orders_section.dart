@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -92,12 +92,13 @@ class _OrdersSectionState extends State<OrdersSection> {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: ClicksoneColors.purpleSoft,
+                      color: context.colors.primarySoft,
                       borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: context.colors.border),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.receipt_long_outlined,
-                      color: ClicksoneColors.purple,
+                      color: context.colors.accentText,
                       size: 20,
                     ),
                   ),
@@ -116,8 +117,8 @@ class _OrdersSectionState extends State<OrdersSection> {
                         Text(
                           summary,
                           key: const ValueKey('orders-summary'),
-                          style: const TextStyle(
-                            color: ClicksoneColors.mutedText,
+                          style: TextStyle(
+                            color: context.colors.mutedText,
                             fontSize: 12,
                           ),
                         ),
@@ -241,7 +242,7 @@ class _FilterMenu extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCD3F2)),
+        border: Border.all(color: context.colors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -258,8 +259,8 @@ class _FilterMenu extends StatelessWidget {
   );
 }
 
-const _columnStyle = TextStyle(
-  color: ClicksoneColors.mutedText,
+TextStyle _columnStyle(BuildContext context) => TextStyle(
+  color: context.colors.mutedText,
   fontSize: 11,
   fontWeight: FontWeight.w800,
   letterSpacing: 0.6,
@@ -272,15 +273,18 @@ class _HeaderRow extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     decoration: BoxDecoration(
-      color: const Color(0xFFF5F2FC),
+      color: context.colors.surfaceMuted,
       borderRadius: BorderRadius.circular(10),
     ),
-    child: const Row(
+    child: Row(
       children: [
-        Expanded(flex: 5, child: Text('SERVICE', style: _columnStyle)),
-        Expanded(flex: 3, child: Text('STATUS', style: _columnStyle)),
-        Expanded(flex: 3, child: Text('DUE DATE', style: _columnStyle)),
-        Expanded(flex: 2, child: Text('PRICE', style: _columnStyle)),
+        Expanded(flex: 5, child: Text('SERVICE', style: _columnStyle(context))),
+        Expanded(flex: 3, child: Text('STATUS', style: _columnStyle(context))),
+        Expanded(
+          flex: 3,
+          child: Text('DUE DATE', style: _columnStyle(context)),
+        ),
+        Expanded(flex: 2, child: Text('PRICE', style: _columnStyle(context))),
         SizedBox(width: 44),
       ],
     ),
@@ -304,8 +308,8 @@ class _OrderRow extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     key: ValueKey('order-${order.id}'),
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: Color(0xFFF0ECF8))),
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: context.colors.border)),
     ),
     child: Row(
       children: [
@@ -333,8 +337,8 @@ class _OrderRow extends StatelessWidget {
                       '${order.number} · ${order.packageName}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ClicksoneColors.mutedText,
+                      style: TextStyle(
+                        color: context.colors.mutedText,
                         fontSize: 12,
                       ),
                     ),
@@ -377,10 +381,10 @@ class _OrderRow extends StatelessWidget {
           child: IconButton(
             tooltip: 'Ask about this order',
             onPressed: onAsk,
-            icon: const Icon(
+            icon: Icon(
               Icons.chat_bubble_outline,
               size: 20,
-              color: ClicksoneColors.purple,
+              color: context.colors.accentText,
             ),
           ),
         ),
@@ -408,9 +412,9 @@ class _OrderCard extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: const Color(0xFFFAF8FF),
+      color: context.colors.surfaceMuted,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: const Color(0xFFEDE8F8)),
+      border: Border.all(color: context.colors.border),
     ),
     child: Row(
       children: [
@@ -453,9 +457,9 @@ class _OrderCard extends StatelessWidget {
         IconButton(
           tooltip: 'Ask about this order',
           onPressed: onAsk,
-          icon: const Icon(
+          icon: Icon(
             Icons.chat_bubble_outline,
-            color: ClicksoneColors.purple,
+            color: context.colors.accentText,
           ),
         ),
       ],
@@ -528,10 +532,7 @@ class _Due extends StatelessWidget {
   Widget build(BuildContext context) {
     final due = dueDate(order);
     if (due == null) {
-      return const Text(
-        '—',
-        style: TextStyle(color: ClicksoneColors.mutedText),
-      );
+      return Text('—', style: TextStyle(color: context.colors.mutedText));
     }
     final open =
         order.status == OrderStatus.pending ||
@@ -541,7 +542,7 @@ class _Due extends StatelessWidget {
       late ? 'Late · ${_day(due)}' : _day(due),
       style: TextStyle(
         fontSize: 13,
-        color: late ? const Color(0xFFD64545) : ClicksoneColors.text,
+        color: late ? context.colors.danger : context.colors.text,
         fontWeight: late ? FontWeight.w700 : FontWeight.w500,
       ),
     );
@@ -557,17 +558,17 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
     decoration: BoxDecoration(
-      color: const Color(0xFFFAF8FF),
+      color: context.colors.surfaceMuted,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Column(
       children: [
-        const Icon(Icons.receipt_long_outlined, color: ClicksoneColors.purple),
+        Icon(Icons.receipt_long_outlined, color: context.colors.accentText),
         const SizedBox(height: 8),
         Text(
           text,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: ClicksoneColors.mutedText),
+          style: TextStyle(color: context.colors.mutedText),
         ),
       ],
     ),

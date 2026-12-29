@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
 import '../data/notice_dismissals.dart';
@@ -22,12 +22,14 @@ class HomePage extends StatefulWidget {
     required this.user,
     required this.repository,
     required this.onLogOut,
+    this.onToggleTheme,
     super.key,
   });
 
   final ClientUser user;
   final ClientRepository repository;
   final Future<void> Function() onLogOut;
+  final VoidCallback? onToggleTheme;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -274,13 +276,14 @@ class _HomePageState extends State<HomePage> {
             onLink: (link) => openLink(link.url),
             onNotice: _openNotice,
             onLogOut: widget.onLogOut,
+            onToggleTheme: widget.onToggleTheme,
           ),
           Expanded(
             child: wide
                 // One page: no scrolling. Orders fold into one line and the
                 // inbox takes the rest of the height.
                 ? Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 1280),
@@ -292,14 +295,14 @@ class _HomePageState extends State<HomePage> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   orders,
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 14),
                                   Expanded(child: inbox()),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 24),
+                            const SizedBox(width: 20),
                             SizedBox(
-                              width: 340,
+                              width: width >= 1280 ? 316 : 296,
                               child: SingleChildScrollView(child: side),
                             ),
                           ],
@@ -363,7 +366,7 @@ class _ServiceDialog extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'Your specialist: ${service.specialistName}',
-                style: const TextStyle(color: ClicksoneColors.mutedText),
+                style: TextStyle(color: context.colors.mutedText),
               ),
             ],
             const SizedBox(height: 12),

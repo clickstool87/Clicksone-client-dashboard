@@ -31,7 +31,20 @@
 
   <title>Clicksone</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    try {
+      if (localStorage.getItem('clicksone-client-theme') === 'dark') {
+        document.documentElement.setAttribute('data-client-theme', 'dark');
+      }
+    } catch (_) {}
+  </script>
   <style>
+    html, body { margin: 0; background: #f0eafb; color-scheme: light; }
+    html[data-client-theme="dark"], html[data-client-theme="dark"] body {
+      background: #100a20;
+      color-scheme: dark;
+    }
+
     /* The Firebase SDK adds this banner only when the local Auth Emulator is used.
        Keep it visible, but small and click-through so it never covers the chat composer. */
     .firebase-emulator-warning {

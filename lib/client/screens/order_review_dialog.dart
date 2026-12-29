@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../../features/orders/data/order_reviews.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
@@ -158,7 +158,7 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
       Text(
         _problem!,
         key: const ValueKey('review-problem'),
-        style: const TextStyle(color: Color(0xFFD64545), height: 1.4),
+        style: TextStyle(color: context.colors.danger, height: 1.4),
       ),
       const SizedBox(height: 14),
     ],
@@ -174,7 +174,10 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
       ),
       child: Row(
         children: [
-          Icon(order.status.icon, color: order.status.color),
+          Icon(
+            order.status.icon,
+            color: context.colors.readableStatus(order.status.color),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -246,7 +249,7 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
     Text(
       'This uses 1 of your ${order.revisionsLeft} remaining '
       '${order.revisionsLeft == 1 ? 'revision' : 'revisions'}.',
-      style: const TextStyle(color: ClicksoneColors.mutedText, height: 1.4),
+      style: TextStyle(color: context.colors.mutedText, height: 1.4),
     ),
     const SizedBox(height: 12),
     TextField(
@@ -328,7 +331,7 @@ class _Line extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: Row(
       children: [
-        Text(label, style: const TextStyle(color: ClicksoneColors.mutedText)),
+        Text(label, style: TextStyle(color: context.colors.mutedText)),
         const SizedBox(width: 16),
         Expanded(
           child: Text(

@@ -5,14 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../../features/messages/data/chat_attachments.dart';
 import '../../features/messages/widgets/chat_attachment_widgets.dart';
 import '../../features/messages/widgets/message_reactions.dart';
 import '../../features/messages/widgets/offer_card.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
+import 'chat_backdrop.dart';
 import 'client_widgets.dart';
+import 'reply_presentation.dart';
 import 'emoji_picker.dart';
 import 'order_details.dart';
 import 'order_review_dialog.dart';
@@ -469,6 +471,7 @@ class _InboxSectionState extends State<InboxSection> {
   Widget build(BuildContext context) {
     final chat = _chat;
     final stream = _messagesFor(chat);
+    final narrow = MediaQuery.sizeOf(context).width < 500;
     return Panel(
       padding: EdgeInsets.zero,
       child: SizedBox(
@@ -476,10 +479,18 @@ class _InboxSectionState extends State<InboxSection> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 16, 14),
+              padding: EdgeInsets.fromLTRB(
+                narrow ? 12 : 16,
+                12,
+                narrow ? 10 : 14,
+                12,
+              ),
               child: Row(
                 children: [
-                  const TeamAvatar(size: 42),
+                  const TeamAvatar(
+                    key: ValueKey('inbox-team-emblem'),
+                    size: 36,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -498,8 +509,8 @@ class _InboxSectionState extends State<InboxSection> {
                               : 'We usually reply within a few hours',
                           style: TextStyle(
                             color: chat?.teamTyping == true
-                                ? ClicksoneColors.purple
-                                : ClicksoneColors.mutedText,
+                                ? context.colors.accentText
+                                : context.colors.mutedText,
                             fontSize: 12,
                           ),
                         ),
@@ -528,14 +539,16 @@ class _InboxSectionState extends State<InboxSection> {
                           ),
                       ],
                       child: Container(
-                        constraints: const BoxConstraints(maxWidth: 260),
+                        constraints: BoxConstraints(
+                          maxWidth: narrow ? 84 : 230,
+                        ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFDCD3F2)),
+                          border: Border.all(color: context.colors.border),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -559,10 +572,9 @@ class _InboxSectionState extends State<InboxSection> {
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFEDE8F8)),
+            Divider(height: 1, color: context.colors.border),
             Expanded(
-              child: ColoredBox(
-                color: const Color(0xFFFAF8FF),
+              child: ChatBackdrop(
                 child: stream == null
                     ? const _Hello()
                     : StreamBuilder<List<ClientMessage>>(
@@ -583,7 +595,7 @@ class _InboxSectionState extends State<InboxSection> {
                       ),
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFEDE8F8)),
+            Divider(height: 1, color: context.colors.border),
             _composer(),
           ],
         ),
@@ -606,7 +618,10 @@ class _InboxSectionState extends State<InboxSection> {
         onNotification: _onScroll,
         child: ListView.builder(
           controller: _scroll,
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.symmetric(
+            horizontal: MediaQuery.sizeOf(context).width < 500 ? 11 : 18,
+            vertical: 13,
+          ),
           itemCount:
               messages.length + uploading.length + (chat.teamTyping ? 1 : 0),
           itemBuilder: (context, i) {
@@ -640,100 +655,108 @@ class _InboxSectionState extends State<InboxSection> {
             }
             final message = messages[i];
             final offerId = message.offerId;
+            final isTeam = message.fromTeam && !message.system;
             if (offerId != null) {
               final offer = widget.offers[offerId];
               return Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        "ClicksOne Team · Here's your custom offer",
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: ClicksoneColors.mutedText,
+                  child: _TeamMessageRow(
+                    messageId: isTeam ? message.id : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isTeam
+                              ? "ClicksOne Team · Here's your custom offer"
+                              : 'Custom offer',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: context.colors.mutedText,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      if (offer == null)
-                        _Bubble(
-                          text: message.text,
-                          mine: false,
-                          time: timeAgo(message.at),
-                        )
-                      else
-                        OfferCard(
-                          offer: offer,
-                          maxWidth: 420,
-                          pendingLabel: 'Waiting for your answer',
-                          busy: _answering.contains(offer.id),
-                          doneActions: [
-                            if (_awaitsPayment(offer))
+                        const SizedBox(height: 6),
+                        if (offer == null)
+                          _Bubble(
+                            text: message.text,
+                            mine: false,
+                            time: timeAgo(message.at),
+                          )
+                        else
+                          OfferCard(
+                            offer: offer,
+                            maxWidth: 420,
+                            pendingLabel: 'Waiting for your answer',
+                            busy: _answering.contains(offer.id),
+                            doneActions: [
+                              if (_awaitsPayment(offer))
+                                FilledButton(
+                                  key: ValueKey('pay-${offer.id}'),
+                                  onPressed: () => _pay(offer),
+                                  child: Text('Pay ${offer.priceLabel}'),
+                                ),
+                              if (widget.orders?[offer.id] case final order?
+                                  when order.canReview)
+                                FilledButton(
+                                  key: ValueKey('review-${offer.id}'),
+                                  onPressed: () => showOrderReview(
+                                    context,
+                                    order: order,
+                                    repository: widget.repository,
+                                  ),
+                                  child: const Text('Review delivery'),
+                                ),
+                              if (offer.status == OfferStatus.accepted)
+                                TextButton.icon(
+                                  key: ValueKey('view-order-${offer.id}'),
+                                  onPressed: () => showOfferOrder(
+                                    context,
+                                    offer,
+                                    order: widget.orders?[offer.id],
+                                  ),
+                                  icon: const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('View order'),
+                                ),
+                            ],
+                            actions: [
+                              OutlinedButton(
+                                key: ValueKey('decline-${offer.id}'),
+                                onPressed: () => _answer(offer, accept: false),
+                                child: const Text('Decline'),
+                              ),
                               FilledButton(
-                                key: ValueKey('pay-${offer.id}'),
-                                onPressed: () => _pay(offer),
-                                child: Text('Pay ${offer.priceLabel}'),
+                                key: ValueKey('accept-${offer.id}'),
+                                onPressed: () => _answer(offer, accept: true),
+                                child: const Text('Accept offer'),
                               ),
-                            if (widget.orders?[offer.id] case final order?
-                                when order.canReview)
-                              FilledButton(
-                                key: ValueKey('review-${offer.id}'),
-                                onPressed: () => showOrderReview(
-                                  context,
-                                  order: order,
-                                  repository: widget.repository,
-                                ),
-                                child: const Text('Review delivery'),
-                              ),
-                            if (offer.status == OfferStatus.accepted)
-                              TextButton.icon(
-                                key: ValueKey('view-order-${offer.id}'),
-                                onPressed: () => showOfferOrder(
-                                  context,
-                                  offer,
-                                  order: widget.orders?[offer.id],
-                                ),
-                                icon: const Icon(
-                                  Icons.receipt_long_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('View order'),
-                              ),
-                          ],
-                          actions: [
-                            OutlinedButton(
-                              key: ValueKey('decline-${offer.id}'),
-                              onPressed: () => _answer(offer, accept: false),
-                              child: const Text('Decline'),
-                            ),
-                            FilledButton(
-                              key: ValueKey('accept-${offer.id}'),
-                              onPressed: () => _answer(offer, accept: true),
-                              child: const Text('Accept offer'),
-                            ),
-                          ],
+                            ],
+                          ),
+                        const SizedBox(height: 4),
+                        Text(
+                          timeAgo(message.at),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: context.colors.mutedText,
+                          ),
                         ),
-                      const SizedBox(height: 4),
-                      Text(
-                        timeAgo(message.at),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: ClicksoneColors.mutedText,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
             }
             final attachment = message.deleted ? null : message.attachment;
             final original = byId[message.replyTo];
+            final legacy = LegacyTeamReply.fromMessage(message);
             final bubble = _Bubble(
               key: ValueKey('message-${message.id}'),
-              text: message.visibleText,
+              messageId: isTeam ? message.id : null,
+              text: legacy?.body ?? message.visibleText,
               mine: !message.fromTeam,
               time:
                   '${timeAgo(message.at)}${message.edited && !message.deleted ? " · Edited" : ""}',
@@ -744,14 +767,23 @@ class _InboxSectionState extends State<InboxSection> {
                   ? null
                   : (emoji) => _react(chat.id, message.id, emoji),
               actions: _textActions(chat, message),
-              quote: message.deleted || message.replyTo == null
+              quote: message.deleted
                   ? null
-                  : _Quote(
-                      message: original,
+                  : message.replyTo != null
+                  ? _Quote.fromMessage(
+                      original,
                       mine: !message.fromTeam,
                       onOpen: original == null
                           ? null
                           : () => _jumpToOriginal(messages, original.id),
+                    )
+                  : legacy == null
+                  ? null
+                  : _Quote(
+                      label:
+                          legacy.senderFrom(messages.take(i)) ??
+                          'Quoted message',
+                      text: legacy.quotedText,
                     ),
               attachment: attachment,
               load: attachment == null
@@ -779,7 +811,7 @@ class _InboxSectionState extends State<InboxSection> {
         if (_reply case (_, final quoted)) ...[
           Row(
             children: [
-              Expanded(child: _Quote(message: quoted)),
+              Expanded(child: _Quote.fromMessage(quoted)),
               IconButton(
                 tooltip: 'Cancel reply',
                 onPressed: () => setState(() => _reply = null),
@@ -808,26 +840,23 @@ class _InboxSectionState extends State<InboxSection> {
               key: const ValueKey('inbox-attach'),
               tooltip: 'Attach photos or files',
               onPressed: _sending ? null : _attach,
-              icon: const Icon(
-                Icons.attach_file,
-                color: ClicksoneColors.purple,
-              ),
+              color: context.colors.accentText,
+              icon: const Icon(Icons.attach_file, size: 21),
             ),
             Builder(
               builder: (anchor) => IconButton(
                 key: const ValueKey('inbox-emoji'),
                 tooltip: 'Emoji',
                 onPressed: () => _emoji(anchor),
-                icon: const Icon(
-                  Icons.emoji_emotions_outlined,
-                  color: ClicksoneColors.purple,
-                ),
+                color: context.colors.accentText,
+                icon: const Icon(Icons.emoji_emotions_outlined, size: 21),
               ),
             ),
             const SizedBox(width: 4),
             Expanded(
               child: TextField(
                 key: const ValueKey('inbox-field'),
+                style: const TextStyle(fontSize: 14),
                 controller: _text,
                 focusNode: _focus,
                 minLines: 1,
@@ -841,6 +870,7 @@ class _InboxSectionState extends State<InboxSection> {
                 },
                 onSubmitted: (_) => _send(),
                 decoration: InputDecoration(
+                  hintMaxLines: 1,
                   hintText: _staged.isEmpty
                       ? 'Write to the ClicksOne Team…'
                       : 'Add a message or click Send',
@@ -852,6 +882,12 @@ class _InboxSectionState extends State<InboxSection> {
               key: const ValueKey('inbox-send'),
               tooltip: 'Send',
               onPressed: _sending ? null : _send,
+              style: IconButton.styleFrom(
+                backgroundColor: context.colors.isDark
+                    ? const Color(0xFF772DEC)
+                    : context.colors.primary,
+                foregroundColor: Colors.white,
+              ),
               icon: _sending
                   ? const SizedBox(
                       width: 18,
@@ -875,9 +911,9 @@ class _Hello extends StatelessWidget {
   const _Hello();
 
   @override
-  Widget build(BuildContext context) => const Center(
-    child: Padding(
-      padding: EdgeInsets.all(28),
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -892,7 +928,7 @@ class _Hello extends StatelessWidget {
             'Tell us about your project, share files or ask about any '
             'service. We reply right here.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: ClicksoneColors.mutedText),
+            style: TextStyle(color: context.colors.mutedText),
           ),
         ],
       ),
@@ -915,6 +951,7 @@ class _Bubble extends StatelessWidget {
     this.onReact,
     this.actions = const [],
     this.quote,
+    this.messageId,
     super.key,
   });
 
@@ -933,6 +970,9 @@ class _Bubble extends StatelessWidget {
   final ValueChanged<String?>? onReact;
   final List<ReactionMenuAction> actions;
   final Widget? quote;
+  final String? messageId;
+
+  String get _timeLabel => messageId == null ? time : '$teamName · $time';
 
   void _openMenu(BuildContext anchor) {
     final react = onReact;
@@ -951,14 +991,14 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  Widget? _file(VoidCallback? onLongPress) {
+  Widget? _file(BuildContext context, VoidCallback? onLongPress) {
     final file = attachment;
     final loader = load;
     if (file == null) return null;
     if (loader == null) {
       return Text(
         file.fallbackText,
-        style: TextStyle(color: mine ? Colors.white : ClicksoneColors.text),
+        style: TextStyle(color: mine ? Colors.white : context.colors.text),
       );
     }
     return file.isImage
@@ -990,17 +1030,17 @@ class _Bubble extends StatelessWidget {
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
-        ?_file(onReact == null ? null : () => _openMenu(anchor)),
-        if (text.isNotEmpty) ...[const SizedBox(height: 4), _box(anchor)],
+        ?_file(anchor, onReact == null ? null : () => _openMenu(anchor)),
+        if (text.isNotEmpty || quote != null) ...[
+          const SizedBox(height: 4),
+          _box(anchor),
+        ],
         if (time.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
             child: Text(
-              mine ? time : 'ClicksOne Team · $time',
-              style: const TextStyle(
-                fontSize: 11,
-                color: ClicksoneColors.mutedText,
-              ),
+              _timeLabel,
+              style: TextStyle(fontSize: 11, color: anchor.colors.mutedText),
             ),
           ),
       ],
@@ -1009,24 +1049,28 @@ class _Bubble extends StatelessWidget {
 
   /// The colored bubble around text and files.
   Widget _box(BuildContext anchor) => Container(
-    constraints: const BoxConstraints(maxWidth: 480),
+    key: quote == null ? null : const ValueKey('quoted-message-bubble'),
+    constraints: BoxConstraints(maxWidth: quote != null && !mine ? 396 : 480),
     padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
     decoration: BoxDecoration(
-      color: mine ? ClicksoneColors.purple : Colors.white,
+      color: mine ? null : anchor.colors.receivedBubble,
+      gradient: mine ? anchor.colors.sentGradient : null,
       borderRadius: BorderRadius.only(
         topLeft: const Radius.circular(16),
         topRight: const Radius.circular(16),
         bottomLeft: Radius.circular(mine ? 16 : 4),
         bottomRight: Radius.circular(mine ? 4 : 16),
       ),
-      border: mine ? null : Border.all(color: const Color(0xFFEDE8F8)),
+      border: mine ? null : Border.all(color: anchor.colors.border),
     ),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: quote != null
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
       children: [
         if (quote case final quote?) ...[quote, const SizedBox(height: 7)],
         if (!_isPhoto) ...[
-          ?_file(onReact == null ? null : () => _openMenu(anchor)),
+          ?_file(anchor, onReact == null ? null : () => _openMenu(anchor)),
           if (attachment != null && text.isNotEmpty) const SizedBox(height: 6),
         ],
         if (text.isNotEmpty || attachment == null)
@@ -1035,20 +1079,24 @@ class _Bubble extends StatelessWidget {
             style: TextStyle(
               color: mine
                   ? Colors.white
-                  : (faded ? ClicksoneColors.mutedText : ClicksoneColors.text),
+                  : (faded ? anchor.colors.mutedText : anchor.colors.text),
               fontStyle: faded ? FontStyle.italic : null,
             ),
           ),
-        if (time.isNotEmpty && !_isPhoto)
-          Text(
-            mine ? time : 'ClicksOne Team · $time',
-            style: TextStyle(
-              fontSize: 10,
-              color: mine
-                  ? Colors.white.withValues(alpha: 0.7)
-                  : ClicksoneColors.mutedText,
+        if (time.isNotEmpty && !_isPhoto) ...[
+          const SizedBox(height: 3),
+          Align(
+            alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+            widthFactor: 1,
+            child: Text(
+              _timeLabel,
+              style: TextStyle(
+                fontSize: 11,
+                color: mine ? const Color(0xFFF5E9FF) : anchor.colors.mutedText,
+              ),
             ),
           ),
+        ],
       ],
     ),
   );
@@ -1070,7 +1118,7 @@ class _Bubble extends StatelessWidget {
                   : 'React',
               visualDensity: VisualDensity.compact,
               iconSize: 18,
-              color: ClicksoneColors.mutedText,
+              color: context.colors.mutedText,
               onPressed: () => _openMenu(anchor),
               icon: Icon(
                 actions.isNotEmpty || attachment != null
@@ -1088,18 +1136,21 @@ class _Bubble extends StatelessWidget {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
-            _MessageActionRow(
-              mine: mine,
-              onHoverOnly: actions.isNotEmpty || attachment != null,
-              bubble: bubble,
-              button: reactButton,
+            _TeamMessageRow(
+              messageId: messageId,
+              child: _MessageActionRow(
+                mine: mine,
+                onHoverOnly: actions.isNotEmpty || attachment != null,
+                bubble: bubble,
+                button: reactButton,
+              ),
             ),
             if (reactions.isNotEmpty)
               Transform.translate(
                 offset: const Offset(0, -4),
                 child: Padding(
                   padding: EdgeInsets.only(
-                    left: mine ? 0 : 10,
+                    left: mine ? 0 : (messageId == null ? 10 : 48),
                     right: mine ? 10 : 0,
                   ),
                   child: Builder(
@@ -1174,47 +1225,95 @@ class _MessageActionRowState extends State<_MessageActionRow> {
   }
 }
 
+class _TeamMessageRow extends StatelessWidget {
+  const _TeamMessageRow({required this.messageId, required this.child});
+
+  final String? messageId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = messageId;
+    if (id == null) return child;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TeamAvatar(
+          key: ValueKey('team-emblem-$id'),
+          size: MediaQuery.sizeOf(context).width < 500 ? 28 : 34,
+        ),
+        const SizedBox(width: 9),
+        Flexible(child: child),
+      ],
+    );
+  }
+}
+
 class _Quote extends StatelessWidget {
-  const _Quote({required this.message, this.mine = false, this.onOpen});
-  final ClientMessage? message;
+  const _Quote({
+    required this.label,
+    required this.text,
+    this.mine = false,
+    this.onOpen,
+  });
+
+  factory _Quote.fromMessage(
+    ClientMessage? message, {
+    bool mine = false,
+    VoidCallback? onOpen,
+  }) => _Quote(
+    label: message == null || message.system
+        ? 'Quoted message'
+        : message.fromTeam
+        ? teamName
+        : 'You',
+    text: message == null
+        ? 'Original message unavailable'
+        : LegacyTeamReply.fromMessage(message)?.body ?? message.quoteText,
+    mine: mine,
+    onOpen: onOpen,
+  );
+
+  final String label;
+  final String text;
   final bool mine;
   final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final record = message;
-    final color = mine ? Colors.white : ClicksoneColors.text;
+    final foreground = mine ? Colors.white : context.colors.text;
+    final accent = mine ? const Color(0xFFF1D4FF) : context.colors.accentText;
     return Material(
-      color: mine
-          ? Colors.white.withValues(alpha: 0.15)
-          : const Color(0xFFF0EAFD),
+      key: const ValueKey('message-quote'),
+      color: mine ? const Color(0x35FFFFFF) : context.colors.quote,
       borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 6, 9, 6),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: accent, width: 3)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                record == null
-                    ? 'Reply'
-                    : record.fromTeam
-                    ? teamName
-                    : 'You',
+                label,
                 style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.w700,
+                  color: accent,
+                  fontWeight: FontWeight.w800,
                   fontSize: 12,
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
-                record?.quoteText ?? 'Original message unavailable',
-                maxLines: 2,
+                text,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color, fontSize: 12),
+                style: TextStyle(color: foreground, fontSize: 12, height: 1.25),
               ),
             ],
           ),

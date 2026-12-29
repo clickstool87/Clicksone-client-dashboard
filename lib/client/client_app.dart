@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import '../app/theme_storage.dart';
+import '../core/theme/app_colors.dart';
 import 'data/client_auth.dart';
 import 'data/client_models.dart';
 import 'data/client_repository.dart';
@@ -13,41 +15,61 @@ const clicksoneWebsite = 'https://clicksone.com';
 /// The client dashboard for clients who come from the website. Website
 /// sign-in opens it logged in; after Log out, clients log in here with the
 /// same email and password as in the app or on the website.
-class ClientApp extends StatelessWidget {
+class ClientApp extends StatefulWidget {
   const ClientApp({required this.auth, required this.repositoryFor, super.key});
 
   final ClientAuth auth;
   final ClientRepository Function(ClientUser user) repositoryFor;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Clicksone',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: ClicksoneColors.purple,
-        primary: ClicksoneColors.purple,
-        surface: Colors.white,
-      ),
-      scaffoldBackgroundColor: const Color(0xFFF6F4FB),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFFF5F1FF),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-      ),
+  State<ClientApp> createState() => _ClientAppState();
+}
+
+class _ClientAppState extends State<ClientApp> {
+  late final _dark = ValueNotifier(readDarkTheme());
+
+  void _toggleTheme() {
+    _dark.value = !_dark.value;
+    saveDarkTheme(_dark.value);
+  }
+
+  @override
+  void dispose() {
+    _dark.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: _dark,
+    child: _Gate(
+      auth: widget.auth,
+      repositoryFor: widget.repositoryFor,
+      onToggleTheme: _toggleTheme,
     ),
-    home: _Gate(auth: auth, repositoryFor: repositoryFor),
+    builder: (context, dark, home) => MaterialApp(
+      title: 'Clicksone',
+      debugShowCheckedModeBanner: false,
+      theme: ClicksoneTheme.light,
+      darkTheme: ClicksoneTheme.dark,
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      themeAnimationDuration: const Duration(milliseconds: 180),
+      home: home,
+    ),
   );
 }
 
 class _Gate extends StatefulWidget {
-  const _Gate({required this.auth, required this.repositoryFor});
+  const _Gate({
+    required this.auth,
+    required this.repositoryFor,
+    required this.onToggleTheme,
+  });
 
   final ClientAuth auth;
   final ClientRepository Function(ClientUser user) repositoryFor;
+
+  final VoidCallback onToggleTheme;
 
   @override
   State<_Gate> createState() => _GateState();
@@ -101,6 +123,7 @@ class _GateState extends State<_Gate> {
       user: user,
       repository: widget.repositoryFor(user),
       onLogOut: _logOut,
+      onToggleTheme: widget.onToggleTheme,
     );
   }
 }
@@ -198,10 +221,10 @@ class _LoginPageState extends State<LoginPage> {
                   style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Log in with the same email and password you use in the '
                   'Clicksone app or on our website.',
-                  style: TextStyle(color: ClicksoneColors.mutedText),
+                  style: TextStyle(color: context.colors.mutedText),
                 ),
                 const SizedBox(height: 24),
                 TextField(
@@ -245,14 +268,14 @@ class _LoginPageState extends State<LoginPage> {
                   Text(
                     _info!,
                     key: const ValueKey('login-info'),
-                    style: const TextStyle(color: Color(0xFF2F7D57)),
+                    style: TextStyle(color: context.colors.success),
                   ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(
                     _error!,
                     key: const ValueKey('login-error'),
-                    style: const TextStyle(color: Color(0xFFD64545)),
+                    style: TextStyle(color: context.colors.danger),
                   ),
                 ],
                 const SizedBox(height: 18),
@@ -295,9 +318,9 @@ class _LoginPageState extends State<LoginPage> {
                   alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text(
+                    Text(
                       'New to Clicksone? ',
-                      style: TextStyle(color: ClicksoneColors.mutedText),
+                      style: TextStyle(color: context.colors.mutedText),
                     ),
                     TextButton(
                       key: const ValueKey('login-website'),
@@ -313,7 +336,7 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.colors.surface,
       body: wide
           ? Row(
               children: [
@@ -392,7 +415,7 @@ class _Logo extends StatelessWidget {
       Text(
         'Clicksone',
         style: TextStyle(
-          color: dark ? Colors.white : ClicksoneColors.text,
+          color: dark ? Colors.white : context.colors.text,
           fontSize: 20,
           fontWeight: FontWeight.w900,
         ),

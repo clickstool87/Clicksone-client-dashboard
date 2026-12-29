@@ -66,9 +66,24 @@ class AppColors extends ThemeExtension<AppColors> {
 
   bool get isDark => brightness == Brightness.dark;
 
+  Color readableStatus(Color color) =>
+      isDark ? Color.lerp(color, Colors.white, 0.42)! : color;
+
+  Color get chat => isDark ? const Color(0xFF110B23) : const Color(0xFFF7F2FD);
+  Color get receivedBubble => isDark ? const Color(0xFF302046) : surface;
+  Color get quote => isDark ? const Color(0xFF432B5E) : const Color(0xFFF3ECFC);
+
+  LinearGradient get sentGradient => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: isDark
+        ? const [Color(0xFF6928DD), Color(0xFF5011BB)]
+        : const [Color(0xFF800BEB), Color(0xFF6414D6)],
+  );
+
   /// Purple for text, links and small icons. In dark mode it is lighter so
   /// it can be read on dark cards; in light mode it is the brand purple.
-  Color get accentText => isDark ? const Color(0xFFB9A6FF) : primary;
+  Color get accentText => isDark ? const Color(0xFFD0B0FF) : primary;
 
   /// A faint outline for cards in dark mode, where shadows can't be seen.
   /// Nothing in light mode (its cards use shadows, as in Figma).
@@ -87,19 +102,19 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Colours from the Figma file (light mode).
   static const light = AppColors(
     brightness: Brightness.light,
-    background: Color(0xFFF8F7FC),
+    background: Color(0xFFF0EAFB),
     surface: Colors.white,
-    surfaceMuted: Color(0xFFF5F1FF),
-    field: Color(0xFFF5F1FF),
-    border: Color(0xFFE6DEFF),
-    text: Color(0xFF151126),
-    mutedText: Color(0xFF8D879D),
+    surfaceMuted: Color(0xFFF4EEFC),
+    field: Color(0xFFF4EEFC),
+    border: Color(0xFFE7DEF5),
+    text: Color(0xFF22143D),
+    mutedText: Color(0xFF5E5273),
     primary: Color(0xFF6732FF),
-    primarySoft: Color(0xFFF5F1FF),
+    primarySoft: Color(0xFFF4EEFC),
     onPrimary: Colors.white,
     header: Color(0xFF100D20),
     onHeader: Colors.white,
-    success: Color(0xFF37B980),
+    success: Color(0xFF008353),
     warning: Color(0xFFFFA62B),
     danger: Color(0xFFE5484D),
     shadow: Color(0x1A261264),
@@ -109,15 +124,15 @@ class AppColors extends ThemeExtension<AppColors> {
   /// it, brighter text and a slightly brighter brand purple.
   static const dark = AppColors(
     brightness: Brightness.dark,
-    background: Color(0xFF09080F),
-    surface: Color(0xFF17141F),
-    surfaceMuted: Color(0xFF221E30),
-    field: Color(0xFF1C1928),
-    border: Color(0xFF2E2942),
-    text: Color(0xFFF6F4FB),
-    mutedText: Color(0xFFABA5BE),
-    primary: Color(0xFF7F55FF),
-    primarySoft: Color(0xFF2B2153),
+    background: Color(0xFF100A20),
+    surface: Color(0xFF1B142E),
+    surfaceMuted: Color(0xFF29203C),
+    field: Color(0xFF302443),
+    border: Color(0xFF3C2C54),
+    text: Color(0xFFFBF7FF),
+    mutedText: Color(0xFFC6B6DE),
+    primary: Color(0xFFA77AFF),
+    primarySoft: Color(0xFF38244F),
     onPrimary: Colors.white,
     header: Color(0xFF100D20),
     onHeader: Colors.white,

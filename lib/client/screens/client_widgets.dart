@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 
-/// A white rounded card.
+/// A dashboard card with a theme-aware surface and outline.
 class Panel extends StatelessWidget {
   const Panel({
     required this.child,
@@ -15,15 +15,33 @@ class Panel extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFEDE8F8)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(padding: padding, child: child),
-  );
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(16);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: colors.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: colors.shadow,
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: colors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
 }
 
 /// An order's status as a small coloured label.
@@ -42,7 +60,7 @@ class StatusChip extends StatelessWidget {
     child: Text(
       status.label.toUpperCase(),
       style: TextStyle(
-        color: status.color,
+        color: context.colors.readableStatus(status.color),
         fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.4,
@@ -53,21 +71,20 @@ class StatusChip extends StatelessWidget {
 
 /// The client's initials in a circle.
 class InitialsAvatar extends StatelessWidget {
-  const InitialsAvatar(
-    this.initials, {
-    this.size = 40,
-    this.color = ClicksoneColors.purple,
-    super.key,
-  });
+  const InitialsAvatar(this.initials, {this.size = 40, this.color, super.key});
 
   final String initials;
   final double size;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => CircleAvatar(
     radius: size / 2,
-    backgroundColor: color,
+    backgroundColor:
+        color ??
+        (context.colors.isDark
+            ? const Color(0xFF702BDB)
+            : context.colors.primary),
     child: Text(
       initials,
       style: TextStyle(
@@ -89,15 +106,20 @@ class TeamAvatar extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: size,
     height: size,
-    padding: EdgeInsets.all(size * 0.12),
-    decoration: const BoxDecoration(
-      color: ClicksoneColors.purpleSoft,
+    decoration: BoxDecoration(
+      color: context.colors.primarySoft,
       shape: BoxShape.circle,
     ),
     child: ClipOval(
-      child: Image.asset(
-        'assets/brand/clicksone-emblem.png',
-        errorBuilder: (_, _, _) => const Icon(Icons.support_agent),
+      child: Transform.scale(
+        scale: 1.35,
+        child: Image.asset(
+          'assets/brand/clicksone-emblem.png',
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const Icon(Icons.support_agent),
+        ),
       ),
     ),
   );
@@ -126,14 +148,14 @@ class ServiceThumb extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: ClicksoneColors.purpleSoft,
+          color: context.colors.primarySoft,
           borderRadius: radius,
         ),
         alignment: Alignment.center,
         child: Text(
           label.isEmpty ? '?' : label[0],
           style: TextStyle(
-            color: ClicksoneColors.purple,
+            color: context.colors.accentText,
             fontSize: size * 0.42,
             fontWeight: FontWeight.w900,
           ),

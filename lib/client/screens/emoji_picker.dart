@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../../core/theme/app_colors.dart';
 
 /// Emoji the team can add to a reply: friendly and professional.
 const replyEmoji = [
@@ -55,26 +59,35 @@ Future<T?> _popup<T>(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder: (context, _, _) {
       final size = MediaQuery.sizeOf(context);
+      final panelWidth = math.min(width, size.width - 16);
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final available = math.max(0.0, size.height - keyboard);
+      final maxHeight = math.min(226.0, available * 0.5);
       final left = ((rect?.left ?? size.width / 2) - 8).clamp(
         8.0,
-        (size.width - width - 8).clamp(8.0, double.infinity),
+        size.width - panelWidth - 8,
       );
       final bottom = size.height - (rect?.top ?? size.height / 2) + 8;
       return Stack(
         children: [
           Positioned(
             left: left,
-            bottom: bottom.clamp(8.0, size.height - 120),
-            width: width,
+            bottom: bottom.clamp(
+              keyboard + 8.0,
+              math.max(keyboard + 8.0, size.height - maxHeight - 8),
+            ),
+            width: panelWidth,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: size.height * 0.6),
+              constraints: BoxConstraints(maxHeight: maxHeight),
               child: Material(
-                color: Colors.white,
+                color: context.colors.surface,
                 elevation: 8,
-                shadowColor: const Color(0x331B0E3D),
+                shadowColor: context.colors.shadow,
                 borderRadius: BorderRadius.circular(16),
                 clipBehavior: Clip.antiAlias,
-                child: child((value) => Navigator.of(context).pop(value)),
+                child: SingleChildScrollView(
+                  child: child((value) => Navigator.of(context).pop(value)),
+                ),
               ),
             ),
           ),
