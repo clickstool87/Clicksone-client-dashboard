@@ -32,7 +32,7 @@ Future<void> showReactionMenu(
   return showGeneralDialog<void>(
     context: anchor,
     barrierDismissible: true,
-    barrierLabel: 'Close reactions',
+    barrierLabel: 'Close message actions',
     barrierColor: Colors.black.withValues(alpha: 0.18),
     transitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (context, _, _) => _ReactionMenu(
@@ -81,18 +81,22 @@ class _ReactionMenu extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     final width = (size.width - 16).clamp(0.0, 300.0);
-    final menuHeight = 56.0 + actions.length * 46.0 + (actions.isEmpty ? 0 : 8);
+    final safeTop = padding.top + 8;
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final safeBottom =
+        size.height - (inset > padding.bottom ? inset : padding.bottom) - 8;
+    final available = (safeBottom - safeTop).clamp(0.0, size.height);
+    final naturalHeight =
+        56.0 + actions.length * 46.0 + (actions.isEmpty ? 0 : 8);
+    final menuHeight = naturalHeight.clamp(0.0, available);
     final anchor =
         rect ??
         Rect.fromCenter(center: size.center(Offset.zero), width: 0, height: 0);
     // Above the message when there is room, otherwise below it.
     var top = anchor.top - menuHeight - 8;
-    if (top < padding.top + 8) top = anchor.bottom + 8;
-    final maxTop = (size.height - menuHeight - 8).clamp(
-      padding.top + 8,
-      double.infinity,
-    );
-    top = top.clamp(padding.top + 8, maxTop);
+    if (top < safeTop) top = anchor.bottom + 8;
+    final maxTop = (safeBottom - menuHeight).clamp(safeTop, double.infinity);
+    top = top.clamp(safeTop, maxTop);
     final left = (anchor.center.dx - width / 2).clamp(
       8.0,
       (size.width - width - 8).clamp(8.0, double.infinity),
@@ -103,46 +107,22 @@ class _ReactionMenu extends StatelessWidget {
           left: left,
           top: top,
           width: width,
+          height: menuHeight,
           child: Material(
             color: Colors.transparent,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  key: const ValueKey('reaction-menu'),
-                  height: 56,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(28),
-                    border: colors.edgeBorder,
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x2A1B0E3D),
-                        blurRadius: 18,
-                        offset: Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      for (final emoji in reactionChoices)
-                        _EmojiButton(
-                          emoji: emoji,
-                          selected: emoji == current,
-                          onTap: () => onPick(emoji),
-                        ),
-                    ],
-                  ),
-                ),
-                if (actions.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Container(
+                    key: const ValueKey('reaction-menu'),
+                    height: 56,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     decoration: BoxDecoration(
                       color: colors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(28),
                       border: colors.edgeBorder,
                       boxShadow: const [
                         BoxShadow(
@@ -152,41 +132,69 @@ class _ReactionMenu extends StatelessWidget {
                         ),
                       ],
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        for (final action in actions)
-                          InkWell(
-                            key: ValueKey('reaction-action-${action.label}'),
-                            onTap: () => onAction(action),
-                            child: SizedBox(
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 16),
-                                  Icon(
-                                    action.icon,
-                                    size: 20,
-                                    color: colors.accentText,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    action.label,
-                                    style: TextStyle(
-                                      color: colors.text,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        for (final emoji in reactionChoices)
+                          _EmojiButton(
+                            emoji: emoji,
+                            selected: emoji == current,
+                            onTap: () => onPick(emoji),
                           ),
                       ],
                     ),
                   ),
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: colors.edgeBorder,
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x2A1B0E3D),
+                            blurRadius: 18,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          for (final action in actions)
+                            InkWell(
+                              key: ValueKey('reaction-action-${action.label}'),
+                              onTap: () => onAction(action),
+                              child: SizedBox(
+                                height: 46,
+                                child: Row(
+                                  children: [
+                                    const SizedBox(width: 16),
+                                    Icon(
+                                      action.icon,
+                                      size: 20,
+                                      color: colors.accentText,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      action.label,
+                                      style: TextStyle(
+                                        color: colors.text,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

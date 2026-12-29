@@ -103,6 +103,7 @@ class ClientMessage {
     this.edited = false,
     this.deleted = false,
     this.system = false,
+    this.editableShape = true,
   });
 
   factory ClientMessage.fromMap(String id, Map<String, dynamic> data) =>
@@ -116,6 +117,7 @@ class ClientMessage {
         edited: data['editedAt'] != null,
         deleted: data['deletedAt'] != null,
         system: data.containsKey('type') || data.containsKey('system'),
+        editableShape: data.keys.every(_editableTextKeys.contains),
         at: dateFrom(data['createdAt']) ?? DateTime.now(),
         attachment: MessageAttachment.fromMap(data['attachment']),
         reactions: reactionsFrom(data['reactions']),
@@ -135,6 +137,17 @@ class ClientMessage {
   final bool edited;
   final bool deleted;
   final bool system;
+  final bool editableShape;
+
+  static const _editableTextKeys = {
+    'senderId',
+    'senderRole',
+    'text',
+    'createdAt',
+    'reactions',
+    'replyTo',
+    'editedAt',
+  };
 
   bool get canReply =>
       !deleted &&
@@ -144,6 +157,7 @@ class ClientMessage {
 
   bool canChange(String uid) =>
       canReply &&
+      editableShape &&
       senderRole == 'customer' &&
       senderId == uid &&
       attachment == null &&
@@ -151,6 +165,17 @@ class ClientMessage {
 
   String get quoteText =>
       deleted ? 'This message was deleted' : attachment?.name ?? text;
+
+  /// Clipboard text excludes attachment placeholders, preserving whitespace.
+  String? get copyText {
+    if (!canReply || visibleText.trim().isEmpty) return null;
+    if (attachment case final file?) {
+      if (text == 'Sent a photo' || text == 'Sent a file: ${file.name}') {
+        return null;
+      }
+    }
+    return text;
+  }
 
   /// The text to show: none when it only names the attachment.
   String get visibleText => deleted

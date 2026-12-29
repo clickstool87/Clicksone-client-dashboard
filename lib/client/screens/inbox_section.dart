@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/services.dart';
 
 import '../../app/theme.dart';
 import '../../features/messages/data/chat_attachments.dart';
@@ -188,19 +189,26 @@ class _InboxSectionState extends State<InboxSection> {
     ClientChat chat,
     ClientMessage message,
   ) {
-    if (!widget.repository.textActionsEnabled || !message.canReply)
-      return const [];
+    if (!message.canReply) return const [];
+    final canWrite = widget.repository.textActionsEnabled;
     return [
-      ReactionMenuAction(
-        label: 'Reply',
-        icon: Icons.reply_rounded,
-        onTap: () {
-          if (!mounted || _chat?.id != chat.id) return;
-          setState(() => _reply = (chat.id, message));
-          _focus.requestFocus();
-        },
-      ),
-      if (message.canChange(widget.repository.userId)) ...[
+      if (canWrite)
+        ReactionMenuAction(
+          label: 'Reply',
+          icon: Icons.reply_rounded,
+          onTap: () {
+            if (!mounted || _chat?.id != chat.id) return;
+            setState(() => _reply = (chat.id, message));
+            _focus.requestFocus();
+          },
+        ),
+      if (message.copyText case final text?)
+        ReactionMenuAction(
+          label: 'Copy',
+          icon: Icons.content_copy_rounded,
+          onTap: () => _copyMessage(text),
+        ),
+      if (canWrite && message.canChange(widget.repository.userId)) ...[
         ReactionMenuAction(
           label: 'Edit',
           icon: Icons.edit_outlined,
@@ -213,6 +221,15 @@ class _InboxSectionState extends State<InboxSection> {
         ),
       ],
     ];
+  }
+
+  Future<void> _copyMessage(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      _say('Message copied');
+    } on Object {
+      _say('Could not copy the message. Check your clipboard permissions.');
+    }
   }
 
   Future<void> _editMessage(ClientChat chat, ClientMessage message) async {
@@ -1071,13 +1088,11 @@ class _Bubble extends StatelessWidget {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (mine) ?reactButton,
-                Flexible(child: bubble),
-                if (!mine) ?reactButton,
-              ],
+            _MessageActionRow(
+              mine: mine,
+              onHoverOnly: actions.isNotEmpty || attachment != null,
+              bubble: bubble,
+              button: reactButton,
             ),
             if (reactions.isNotEmpty)
               Transform.translate(
@@ -1096,6 +1111,62 @@ class _Bubble extends StatelessWidget {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageActionRow extends StatefulWidget {
+  const _MessageActionRow({
+    required this.mine,
+    required this.onHoverOnly,
+    required this.bubble,
+    required this.button,
+  });
+
+  final bool mine;
+  final bool onHoverOnly;
+  final Widget bubble;
+  final Widget? button;
+
+  @override
+  State<_MessageActionRow> createState() => _MessageActionRowState();
+}
+
+class _MessageActionRowState extends State<_MessageActionRow> {
+  bool _hovering = false;
+  bool _hasFocus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = widget.button;
+    final show =
+        !widget.onHoverOnly ||
+        MediaQuery.sizeOf(context).width < 900 ||
+        _hovering ||
+        _hasFocus;
+    final action = button == null
+        ? null
+        : AnimatedOpacity(
+            opacity: show ? 1 : 0,
+            duration: const Duration(milliseconds: 120),
+            alwaysIncludeSemantics: true,
+            child: button,
+          );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (value) => setState(() => _hasFocus = value),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.mine) ?action,
+            Flexible(child: widget.bubble),
+            if (!widget.mine) ?action,
           ],
         ),
       ),
