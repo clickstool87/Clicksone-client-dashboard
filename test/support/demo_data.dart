@@ -9,11 +9,14 @@ import 'package:clicksone_client_dashboard/features/messages/data/chat_attachmen
 /// Sample data for tests only (the dashboard itself always uses the live
 /// Firestore data). Changes stay in memory.
 class DemoClientRepository implements ClientRepository {
-  DemoClientRepository({DateTime? now}) : _now = now ?? DateTime.now() {
+  DemoClientRepository({DateTime? now, this.textActionsEnabled = false})
+    : _now = now ?? DateTime.now() {
     _seed();
   }
 
   final DateTime _now;
+  @override
+  final bool textActionsEnabled;
   final _orders = <ServiceOrder>[];
   final _chats = <ClientChat>[];
   final _messages = <String, List<ClientMessage>>{};
@@ -65,19 +68,59 @@ class DemoClientRepository implements ClientRepository {
   }
 
   @override
-  Future<String> send(String? chatId, String text) async {
+  Future<String> send(String? chatId, String text, {String? replyTo}) async {
     final id = _ensureChat(chatId);
     final list = _messages.putIfAbsent(id, () => []);
     list.add(
       ClientMessage(
         id: 'm${list.length}',
         text: text.trim(),
+        senderId: userId,
+        senderRole: 'customer',
+        replyTo: replyTo,
         fromTeam: false,
         at: DateTime.now(),
       ),
     );
     _changed.add(null);
     return id;
+  }
+
+  @override
+  Future<void> editText(String chatId, String messageId, String text) async {
+    if (text.trim().isEmpty) throw ArgumentError('Empty message');
+    _changeText(chatId, messageId, text.trim(), deleting: false);
+  }
+
+  @override
+  Future<void> deleteText(String chatId, String messageId) async =>
+      _changeText(chatId, messageId, 'Message deleted', deleting: true);
+
+  void _changeText(
+    String chatId,
+    String messageId,
+    String text, {
+    required bool deleting,
+  }) {
+    final list = _messages[chatId]!;
+    final index = list.indexWhere((message) => message.id == messageId);
+    final original = list[index];
+    if (!textActionsEnabled || !original.canChange(userId)) {
+      throw StateError('Message cannot be changed.');
+    }
+    list[index] = ClientMessage(
+      id: original.id,
+      text: text,
+      fromTeam: false,
+      at: original.at,
+      senderId: original.senderId,
+      senderRole: original.senderRole,
+      replyTo: original.replyTo,
+      edited: !deleting,
+      deleted: deleting,
+      reactions: original.reactions,
+    );
+    _changed.add(null);
   }
 
   @override
@@ -336,12 +379,14 @@ class DemoClientRepository implements ClientRepository {
         id: 'm1',
         text: 'Lovely! Aksel will start on your homepage today.',
         fromTeam: true,
+        senderRole: 'team',
         at: _now.subtract(const Duration(hours: 1)),
       ),
       ClientMessage(
         id: 'm2',
         text: 'Custom offer: Presentation Design (\$15)',
         fromTeam: true,
+        senderRole: 'team',
         at: _now.subtract(const Duration(minutes: 5)),
         offerId: 'offer-1',
       ),

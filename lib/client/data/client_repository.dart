@@ -10,6 +10,8 @@ import 'client_models.dart';
 
 /// Everything the client dashboard reads and changes, on the same Firestore
 /// data as the Clicksone app and the CSR dashboard.
+const clientTextActionsApproved = bool.fromEnvironment('CLIENT_TEXT_ACTIONS');
+
 abstract class ClientRepository {
   Stream<List<ServiceOrder>> orders();
 
@@ -22,7 +24,11 @@ abstract class ClientRepository {
 
   /// Sends [text] in [chatId], or starts the chat with the ClicksOne Team when
   /// there is none yet. Returns the chat's id.
-  Future<String> send(String? chatId, String text);
+  Future<String> send(String? chatId, String text, {String? replyTo});
+
+  bool get textActionsEnabled;
+  Future<void> editText(String chatId, String messageId, String text);
+  Future<void> deleteText(String chatId, String messageId);
 
   Future<String> sendAttachment(
     String? chatId, {
@@ -72,12 +78,17 @@ abstract class ClientRepository {
 }
 
 class FirestoreClientRepository implements ClientRepository {
-  FirestoreClientRepository(this.db, this.userId)
-    : _files = FirestoreAttachmentStore(db);
+  FirestoreClientRepository(
+    this.db,
+    this.userId, {
+    this.textActionsEnabled = clientTextActionsApproved,
+  }) : _files = FirestoreAttachmentStore(db);
 
   final FirebaseFirestore db;
   @override
   final String userId;
+  @override
+  final bool textActionsEnabled;
   final FirestoreAttachmentStore _files;
   late final _offerOrders = OfferOrders(db, userId);
   late final _reviews = OrderReviews(db, userId);
@@ -194,6 +205,7 @@ class FirestoreClientRepository implements ClientRepository {
     required String text,
     required String preview,
     MessageAttachment? attachment,
+    String? replyTo,
   }) async {
     final ref = _chats.doc(chatId);
     final messages = ref.collection('messages');
@@ -202,6 +214,7 @@ class FirestoreClientRepository implements ClientRepository {
       'senderRole': 'customer',
       'text': text,
       'attachment': ?attachment?.toMap(),
+      'replyTo': ?replyTo,
       'createdAt': FieldValue.serverTimestamp(),
     };
     final summary = <String, dynamic>{
@@ -212,8 +225,10 @@ class FirestoreClientRepository implements ClientRepository {
       'unreadForTeam': FieldValue.increment(1),
     };
     if (attachment == null) {
-      await messages.add(message);
-      await ref.update(summary);
+      final batch = db.batch()
+        ..set(messages.doc(), message)
+        ..update(ref, summary);
+      await batch.commit();
       return;
     }
 
@@ -228,11 +243,88 @@ class FirestoreClientRepository implements ClientRepository {
   }
 
   @override
-  Future<String> send(String? chatId, String text) async {
-    final body = text.trim();
+  Future<String> send(String? chatId, String text, {String? replyTo}) async {
+    final body = _checkedText(text);
+    if (replyTo != null) {
+      if (!textActionsEnabled ||
+          chatId == null ||
+          replyTo.isEmpty ||
+          replyTo.contains('/')) {
+        throw StateError('Reply is unavailable.');
+      }
+      final target = await _chats
+          .doc(chatId)
+          .collection('messages')
+          .doc(replyTo)
+          .get();
+      final original = target.data();
+      if (original == null ||
+          !ClientMessage.fromMap(replyTo, original).canReply) {
+        throw StateError('The original message is unavailable.');
+      }
+    }
     final id = await _chatFor(chatId, body);
-    await _post(id, text: body, preview: body);
+    await _post(id, text: body, preview: body, replyTo: replyTo);
     return id;
+  }
+
+  String _checkedText(String text) {
+    final body = text.trim();
+    if (body.isEmpty || body.runes.length > 2000) {
+      throw ArgumentError('Enter a message of 1 to 2,000 characters.');
+    }
+    return body;
+  }
+
+  @override
+  Future<void> editText(String chatId, String messageId, String text) =>
+      _changeText(chatId, messageId, _checkedText(text), deleting: false);
+
+  @override
+  Future<void> deleteText(String chatId, String messageId) =>
+      _changeText(chatId, messageId, 'Message deleted', deleting: true);
+
+  Future<void> _changeText(
+    String chatId,
+    String messageId,
+    String body, {
+    required bool deleting,
+  }) async {
+    if (!textActionsEnabled)
+      throw StateError('Message actions are unavailable.');
+    final chat = _chats.doc(chatId);
+    final messages = chat.collection('messages');
+    final message = messages.doc(messageId);
+    final before = (await chat.get(
+      const GetOptions(source: Source.server),
+    )).data();
+    if (before?['userId'] != userId)
+      throw StateError('The chat is unavailable.');
+    final latest = await messages
+        .orderBy('createdAt', descending: true)
+        .limit(1)
+        .get(const GetOptions(source: Source.server));
+    await db.runTransaction((transaction) async {
+      final data = (await transaction.get(message)).data();
+      final current = (await transaction.get(chat)).data();
+      if (current?['userId'] != userId ||
+          data == null ||
+          !ClientMessage.fromMap(messageId, data).canChange(userId)) {
+        throw StateError('This message cannot be changed.');
+      }
+      if (!deleting && body == data['text']) return;
+      transaction.update(message, {
+        'text': body,
+        deleting ? 'deletedAt' : 'editedAt': FieldValue.serverTimestamp(),
+      });
+      if (latest.docs.firstOrNull?.id == messageId &&
+          current?['lastMessageAt'] == before?['lastMessageAt'] &&
+          current?['lastMessage'] == data['text'] &&
+          current?['lastSenderRole'] == 'customer' &&
+          current?['unreadForUser'] == 0) {
+        transaction.update(chat, {'lastMessage': body});
+      }
+    });
   }
 
   @override

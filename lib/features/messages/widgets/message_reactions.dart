@@ -80,7 +80,7 @@ class _ReactionMenu extends StatelessWidget {
     final colors = context.colors;
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
-    const width = 300.0;
+    final width = (size.width - 16).clamp(0.0, 300.0);
     final menuHeight = 56.0 + actions.length * 46.0 + (actions.isEmpty ? 0 : 8);
     final anchor =
         rect ??
@@ -88,7 +88,11 @@ class _ReactionMenu extends StatelessWidget {
     // Above the message when there is room, otherwise below it.
     var top = anchor.top - menuHeight - 8;
     if (top < padding.top + 8) top = anchor.bottom + 8;
-    top = top.clamp(padding.top + 8, size.height - menuHeight - 8);
+    final maxTop = (size.height - menuHeight - 8).clamp(
+      padding.top + 8,
+      double.infinity,
+    );
+    top = top.clamp(padding.top + 8, maxTop);
     final left = (anchor.center.dx - width / 2).clamp(
       8.0,
       (size.width - width - 8).clamp(8.0, double.infinity),

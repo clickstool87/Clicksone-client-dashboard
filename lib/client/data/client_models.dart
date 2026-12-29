@@ -97,6 +97,12 @@ class ClientMessage {
     this.attachment,
     this.reactions = const {},
     this.offerId,
+    this.senderId = '',
+    this.senderRole = '',
+    this.replyTo,
+    this.edited = false,
+    this.deleted = false,
+    this.system = false,
   });
 
   factory ClientMessage.fromMap(String id, Map<String, dynamic> data) =>
@@ -104,6 +110,12 @@ class ClientMessage {
         id: id,
         text: data['text'] as String? ?? '',
         fromTeam: data['senderRole'] == 'team',
+        senderId: data['senderId'] as String? ?? '',
+        senderRole: data['senderRole'] as String? ?? '',
+        replyTo: data['replyTo'] as String?,
+        edited: data['editedAt'] != null,
+        deleted: data['deletedAt'] != null,
+        system: data.containsKey('type') || data.containsKey('system'),
         at: dateFrom(data['createdAt']) ?? DateTime.now(),
         attachment: MessageAttachment.fromMap(data['attachment']),
         reactions: reactionsFrom(data['reactions']),
@@ -117,10 +129,35 @@ class ClientMessage {
   final MessageAttachment? attachment;
   final Map<String, String> reactions;
   final String? offerId;
+  final String senderId;
+  final String senderRole;
+  final String? replyTo;
+  final bool edited;
+  final bool deleted;
+  final bool system;
+
+  bool get canReply =>
+      !deleted &&
+      !system &&
+      offerId == null &&
+      (senderRole == 'customer' || senderRole == 'team');
+
+  bool canChange(String uid) =>
+      canReply &&
+      senderRole == 'customer' &&
+      senderId == uid &&
+      attachment == null &&
+      text.trim().isNotEmpty;
+
+  String get quoteText =>
+      deleted ? 'This message was deleted' : attachment?.name ?? text;
 
   /// The text to show: none when it only names the attachment.
-  String get visibleText =>
-      attachment != null && text == attachment!.fallbackText ? '' : text;
+  String get visibleText => deleted
+      ? 'This message was deleted'
+      : attachment != null && text == attachment!.fallbackText
+      ? ''
+      : text;
 }
 
 /// A notice in the client's bell (`users/{uid}/notifications`).
@@ -311,15 +348,15 @@ class CompanyLink {
 }
 
 const companyLinks = [
-  CompanyLink(
-    'Portfolio',
-    'https://clicksone.com',
-    'Work we have made for brands like yours',
-  ),
+  CompanyLink('Website', 'https://clicksone.com/', 'Explore our services'),
   CompanyLink(
     'Instagram',
-    'https://www.instagram.com/clicksone',
-    'New designs and behind the scenes',
+    'https://www.instagram.com/clicksone87/',
+    'See recent work and studio updates',
   ),
-  CompanyLink('Website', 'https://clicksone.com', 'Everything Clicksone does'),
+  CompanyLink(
+    'Behance',
+    'https://www.behance.net/Makkin-sol',
+    'Browse our design projects',
+  ),
 ];

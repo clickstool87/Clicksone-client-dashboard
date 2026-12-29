@@ -69,6 +69,9 @@ class _InboxSectionState extends State<InboxSection> {
   String? _streamFor;
   Stream<List<ClientMessage>>? _messages;
   final _answering = <String>{};
+  (String, ClientMessage)? _reply;
+  final _messageAnchors = <String, GlobalKey>{};
+  int _lastMessageCount = 0;
 
   ClientChat? get _chat {
     final chats = widget.chats;
@@ -86,6 +89,7 @@ class _InboxSectionState extends State<InboxSection> {
   @override
   void didUpdateWidget(InboxSection old) {
     super.didUpdateWidget(old);
+    if (_reply?.$1 != _chat?.id) _reply = null;
     if (old.draft != widget.draft) {
       old.draft.removeListener(_takeDraft);
       widget.draft.addListener(_takeDraft);
@@ -117,6 +121,9 @@ class _InboxSectionState extends State<InboxSection> {
     if (chat == null) return null;
     if (_streamFor != chat.id) {
       _streamFor = chat.id;
+      _messageAnchors.clear();
+      _lastMessageCount = 0;
+      _pinned = true;
       _messages = widget.repository.messages(chat.id);
     }
     if (chat.unreadForUser > 0) {
@@ -129,6 +136,7 @@ class _InboxSectionState extends State<InboxSection> {
     final text = _text.text.trim();
     if ((text.isEmpty && _staged.isEmpty) || _sending) return;
     final files = [..._staged];
+    final reply = _reply;
     setState(() {
       _sending = true;
       _staged.clear();
@@ -154,9 +162,14 @@ class _InboxSectionState extends State<InboxSection> {
     var textFailed = false;
     if (text.isNotEmpty) {
       try {
-        chatId = await widget.repository.send(chatId, text);
-        _text.clear();
-      } on Exception {
+        chatId = await widget.repository.send(
+          chatId,
+          text,
+          replyTo: reply?.$1 == chatId ? reply?.$2.id : null,
+        );
+        if (_text.text.trim() == text) _text.clear();
+        if (identical(_reply, reply)) _reply = null;
+      } on Object {
         textFailed = true;
       }
     }
@@ -169,6 +182,118 @@ class _InboxSectionState extends State<InboxSection> {
     if (failed.isNotEmpty || textFailed) {
       _say('Could not send. Please try again.');
     }
+  }
+
+  List<ReactionMenuAction> _textActions(
+    ClientChat chat,
+    ClientMessage message,
+  ) {
+    if (!widget.repository.textActionsEnabled || !message.canReply)
+      return const [];
+    return [
+      ReactionMenuAction(
+        label: 'Reply',
+        icon: Icons.reply_rounded,
+        onTap: () {
+          if (!mounted || _chat?.id != chat.id) return;
+          setState(() => _reply = (chat.id, message));
+          _focus.requestFocus();
+        },
+      ),
+      if (message.canChange(widget.repository.userId)) ...[
+        ReactionMenuAction(
+          label: 'Edit',
+          icon: Icons.edit_outlined,
+          onTap: () => _editMessage(chat, message),
+        ),
+        ReactionMenuAction(
+          label: 'Delete',
+          icon: Icons.delete_outline,
+          onTap: () => _deleteMessage(chat, message),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _editMessage(ClientChat chat, ClientMessage message) async {
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditTextDialog(text: message.text),
+    );
+    if (!mounted || edited == null) return;
+    try {
+      await widget.repository.editText(chat.id, message.id, edited);
+    } on Object {
+      _say('Could not save the edit. Please try again.');
+    }
+  }
+
+  Future<void> _deleteMessage(ClientChat chat, ClientMessage message) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete message?'),
+        content: const Text(
+          'This message will appear as deleted in the conversation.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await widget.repository.deleteText(chat.id, message.id);
+    } on Object {
+      _say('Could not delete the message. Please try again.');
+    }
+  }
+
+  Future<void> _jumpToOriginal(List<ClientMessage> history, String id) async {
+    final index = history.indexWhere((message) => message.id == id);
+    if (index < 0 || !_scroll.hasClients) return;
+    _pinned = false;
+    if (_messageAnchors[id]?.currentContext == null) {
+      _scroll.jumpTo(_scroll.position.maxScrollExtent * index / history.length);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    // The chat list renders only nearby rows. Approach an offscreen target
+    // via the currently mounted rows instead of assuming an item height.
+    for (
+      var attempt = 0;
+      attempt < 24 && mounted && _scroll.hasClients;
+      attempt++
+    ) {
+      final target = _messageAnchors[id]?.currentContext;
+      if (target != null) {
+        await Scrollable.ensureVisible(
+          target,
+          alignment: 0.25,
+          duration: const Duration(milliseconds: 220),
+        );
+        return;
+      }
+      final nearest = history.indexWhere(
+        (message) => _messageAnchors[message.id]?.currentContext != null,
+      );
+      if (nearest < 0) break;
+      final position = _scroll.position;
+      final next =
+          (position.pixels +
+                  position.viewportDimension * 0.8 * (nearest > index ? -1 : 1))
+              .clamp(0.0, position.maxScrollExtent);
+      if (next == position.pixels) break;
+      _scroll.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted) _say('The original message is farther up in this chat.');
   }
 
   Future<void> _attach() async {
@@ -432,7 +557,10 @@ class _InboxSectionState extends State<InboxSection> {
                               child: CircularProgressIndicator(),
                             );
                           }
-                          _toBottom();
+                          if (messages.length != _lastMessageCount) {
+                            _lastMessageCount = messages.length;
+                            if (_pinned) _toBottom();
+                          }
                           return _messageList(chat!, messages);
                         },
                       ),
@@ -447,6 +575,7 @@ class _InboxSectionState extends State<InboxSection> {
   }
 
   Widget _messageList(ClientChat chat, List<ClientMessage> messages) {
+    final byId = {for (final message in messages) message.id: message};
     final arrived = messages
         .map((message) => message.attachment?.id)
         .whereType<String>()
@@ -583,21 +712,42 @@ class _InboxSectionState extends State<InboxSection> {
                 ),
               );
             }
-            final attachment = message.attachment;
-            return _Bubble(
+            final attachment = message.deleted ? null : message.attachment;
+            final original = byId[message.replyTo];
+            final bubble = _Bubble(
               key: ValueKey('message-${message.id}'),
               text: message.visibleText,
               mine: !message.fromTeam,
-              time: timeAgo(message.at),
-              reactions: message.reactions,
+              time:
+                  '${timeAgo(message.at)}${message.edited && !message.deleted ? " · Edited" : ""}',
+              faded: message.deleted,
+              reactions: message.deleted ? const {} : message.reactions,
               myId: widget.repository.userId,
-              onReact: (emoji) => _react(chat.id, message.id, emoji),
+              onReact: message.deleted
+                  ? null
+                  : (emoji) => _react(chat.id, message.id, emoji),
+              actions: _textActions(chat, message),
+              quote: message.deleted || message.replyTo == null
+                  ? null
+                  : _Quote(
+                      message: original,
+                      mine: !message.fromTeam,
+                      onOpen: original == null
+                          ? null
+                          : () => _jumpToOriginal(messages, original.id),
+                    ),
               attachment: attachment,
               load: attachment == null
                   ? null
                   : () =>
                         widget.repository.attachmentBytes(chat.id, attachment),
             );
+            return widget.repository.textActionsEnabled
+                ? KeyedSubtree(
+                    key: _messageAnchors.putIfAbsent(message.id, GlobalKey.new),
+                    child: bubble,
+                  )
+                : bubble;
           },
         ),
       ),
@@ -609,6 +759,19 @@ class _InboxSectionState extends State<InboxSection> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_reply case (_, final quoted)) ...[
+          Row(
+            children: [
+              Expanded(child: _Quote(message: quoted)),
+              IconButton(
+                tooltip: 'Cancel reply',
+                onPressed: () => setState(() => _reply = null),
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
         if (_staged.isNotEmpty) ...[
           Align(
             alignment: Alignment.centerLeft,
@@ -733,6 +896,8 @@ class _Bubble extends StatelessWidget {
     this.reactions = const {},
     this.myId,
     this.onReact,
+    this.actions = const [],
+    this.quote,
     super.key,
   });
 
@@ -749,6 +914,8 @@ class _Bubble extends StatelessWidget {
   final Map<String, String> reactions;
   final String? myId;
   final ValueChanged<String?>? onReact;
+  final List<ReactionMenuAction> actions;
+  final Widget? quote;
 
   void _openMenu(BuildContext anchor) {
     final react = onReact;
@@ -759,9 +926,11 @@ class _Bubble extends StatelessWidget {
       anchor,
       current: reactions[myId],
       onPick: react,
-      actions: file == null || loader == null
-          ? const []
-          : attachmentMenuActions(anchor, file, loader),
+      actions: [
+        ...actions,
+        if (file != null && loader != null)
+          ...attachmentMenuActions(anchor, file, loader),
+      ],
     );
   }
 
@@ -838,6 +1007,7 @@ class _Bubble extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        if (quote case final quote?) ...[quote, const SizedBox(height: 7)],
         if (!_isPhoto) ...[
           ?_file(onReact == null ? null : () => _openMenu(anchor)),
           if (attachment != null && text.isNotEmpty) const SizedBox(height: 6),
@@ -878,12 +1048,18 @@ class _Bubble extends StatelessWidget {
         ? null
         : Builder(
             builder: (anchor) => IconButton(
-              tooltip: 'React',
+              tooltip: actions.isNotEmpty || attachment != null
+                  ? 'Message actions'
+                  : 'React',
               visualDensity: VisualDensity.compact,
               iconSize: 18,
               color: ClicksoneColors.mutedText,
               onPressed: () => _openMenu(anchor),
-              icon: const Icon(Icons.add_reaction_outlined),
+              icon: Icon(
+                actions.isNotEmpty || attachment != null
+                    ? Icons.more_horiz
+                    : Icons.add_reaction_outlined,
+              ),
             ),
           );
     return Align(
@@ -925,4 +1101,98 @@ class _Bubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Quote extends StatelessWidget {
+  const _Quote({required this.message, this.mine = false, this.onOpen});
+  final ClientMessage? message;
+  final bool mine;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final record = message;
+    final color = mine ? Colors.white : ClicksoneColors.text;
+    return Material(
+      color: mine
+          ? Colors.white.withValues(alpha: 0.15)
+          : const Color(0xFFF0EAFD),
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                record == null
+                    ? 'Reply'
+                    : record.fromTeam
+                    ? teamName
+                    : 'You',
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                record?.quoteText ?? 'Original message unavailable',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditTextDialog extends StatefulWidget {
+  const _EditTextDialog({required this.text});
+  final String text;
+
+  @override
+  State<_EditTextDialog> createState() => _EditTextDialogState();
+}
+
+class _EditTextDialogState extends State<_EditTextDialog> {
+  late final _controller = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Edit message'),
+    content: TextField(
+      key: const ValueKey('edit-text-field'),
+      controller: _controller,
+      autofocus: true,
+      minLines: 2,
+      maxLines: 5,
+      maxLength: 2000,
+      onChanged: (_) => setState(() {}),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _controller.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }

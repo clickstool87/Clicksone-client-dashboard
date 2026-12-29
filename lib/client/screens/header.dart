@@ -16,6 +16,7 @@ class ClientHeader extends StatelessWidget {
     required this.onService,
     required this.onLink,
     required this.onNotice,
+    required this.onClearNotices,
     required this.onLogOut,
     super.key,
   });
@@ -26,6 +27,7 @@ class ClientHeader extends StatelessWidget {
   final ValueChanged<ClientService> onService;
   final ValueChanged<CompanyLink> onLink;
   final ValueChanged<ClientNotice> onNotice;
+  final VoidCallback onClearNotices;
   final VoidCallback onLogOut;
 
   @override
@@ -45,7 +47,7 @@ class ClientHeader extends StatelessWidget {
           Image.asset(
             'assets/brand/clicksone-wordmark.png',
             key: const ValueKey('header-logo'),
-            width: 141,
+            width: width < 350 ? 112 : 141,
             height: 36,
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
@@ -94,11 +96,7 @@ class ClientHeader extends StatelessWidget {
                         items: [
                           for (final link in companyLinks)
                             _MenuEntry(
-                              leading: const Icon(
-                                Icons.open_in_new,
-                                size: 18,
-                                color: ClicksoneColors.purple,
-                              ),
+                              leading: _CompanyIcon(link.label),
                               title: link.label,
                               subtitle: link.description,
                               onTap: () => onLink(link),
@@ -108,7 +106,7 @@ class ClientHeader extends StatelessWidget {
                     ],
                   ),
           ),
-          _Bell(notices: notices, onOpen: onNotice),
+          _Bell(notices: notices, onOpen: onNotice, onClear: onClearNotices),
           const SizedBox(width: 8),
           PopupMenuButton<String>(
             key: const ValueKey('client-menu'),
@@ -132,6 +130,7 @@ class ClientHeader extends StatelessWidget {
                     ),
                     Text(
                       user.email,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: ClicksoneColors.mutedText,
                         fontSize: 12,
@@ -158,9 +157,13 @@ class ClientHeader extends StatelessWidget {
                 InitialsAvatar(user.initials, size: 38),
                 if (!compact) ...[
                   const SizedBox(width: 8),
-                  Text(
-                    user.firstName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 115),
+                    child: Text(
+                      user.firstName,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   const Icon(Icons.expand_more, size: 18),
                 ],
@@ -274,6 +277,7 @@ class _HoverMenuState extends State<_HoverMenu> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 520),
           child: SingleChildScrollView(
+            primary: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -384,95 +388,168 @@ class _CompactMenu extends StatelessWidget {
         ),
       ),
       for (final link in companyLinks)
-        PopupMenuItem<Object>(value: link, child: Text(link.label)),
+        PopupMenuItem<Object>(
+          value: link,
+          child: Row(
+            children: [
+              _CompanyIcon(link.label),
+              const SizedBox(width: 10),
+              Text(link.label),
+            ],
+          ),
+        ),
     ],
     child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.menu)),
   );
 }
 
-class _Bell extends StatelessWidget {
-  const _Bell({required this.notices, required this.onOpen});
+class _CompanyIcon extends StatelessWidget {
+  const _CompanyIcon(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 24,
+    child: Center(
+      child: switch (label) {
+        'Instagram' => const Icon(
+          Icons.camera_alt_outlined,
+          size: 19,
+          color: ClicksoneColors.purple,
+        ),
+        'Behance' => const Text(
+          'Bē',
+          style: TextStyle(
+            fontSize: 15,
+            color: ClicksoneColors.purple,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        _ => const Icon(
+          Icons.language_rounded,
+          size: 20,
+          color: ClicksoneColors.purple,
+        ),
+      },
+    ),
+  );
+}
+
+class _Bell extends StatefulWidget {
+  const _Bell({
+    required this.notices,
+    required this.onOpen,
+    required this.onClear,
+  });
 
   final List<ClientNotice> notices;
   final ValueChanged<ClientNotice> onOpen;
+  final VoidCallback onClear;
+
+  @override
+  State<_Bell> createState() => _BellState();
+}
+
+class _BellState extends State<_Bell> {
+  final _controller = MenuController();
 
   @override
   Widget build(BuildContext context) {
-    final unread = notices.where((n) => !n.read).length;
-    return PopupMenuButton<ClientNotice>(
-      key: const ValueKey('client-bell'),
-      tooltip: 'Notifications',
-      position: PopupMenuPosition.under,
-      constraints: const BoxConstraints(minWidth: 340, maxWidth: 380),
-      onSelected: onOpen,
-      itemBuilder: (context) => [
-        PopupMenuItem<ClientNotice>(
-          enabled: false,
-          child: Text(
-            notices.isEmpty ? 'No notifications yet' : 'Notifications',
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              color: ClicksoneColors.text,
-            ),
-          ),
+    final size = MediaQuery.sizeOf(context);
+    final unread = widget.notices.where((notice) => !notice.read).length;
+    final width = (size.width - 32).clamp(200.0, 360.0);
+    final notices = widget.notices;
+    return MenuAnchor(
+      controller: _controller,
+      alignmentOffset: const Offset(0, 8),
+      style: MenuStyle(
+        alignment: AlignmentDirectional.bottomEnd,
+        backgroundColor: const WidgetStatePropertyAll(Colors.white),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
-        for (final notice in notices.take(20))
-          PopupMenuItem<ClientNotice>(
-            key: ValueKey('notice-${notice.id}'),
-            value: notice,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 6, right: 10),
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: notice.read
-                        ? Colors.transparent
-                        : ClicksoneColors.purple,
-                    shape: BoxShape.circle,
-                  ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      ),
+      menuChildren: [
+        SizedBox(
+          width: width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Notifications',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: notices.isEmpty
+                          ? null
+                          : () {
+                              _controller.close();
+                              widget.onClear();
+                            },
+                      child: const Text('Clear All'),
+                    ),
+                  ],
                 ),
-                Expanded(
+              ),
+              const Divider(height: 1),
+              if (notices.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        notice.title,
-                        style: TextStyle(
-                          fontWeight: notice.read
-                              ? FontWeight.w500
-                              : FontWeight.w700,
-                          fontSize: 13,
-                        ),
+                      Icon(
+                        Icons.notifications_off_outlined,
+                        color: ClicksoneColors.purple,
+                        size: 28,
                       ),
+                      SizedBox(height: 10),
                       Text(
-                        notice.body,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: ClicksoneColors.mutedText,
-                          fontSize: 12,
-                        ),
-                      ),
-                      Text(
-                        timeAgo(notice.at),
-                        style: const TextStyle(
-                          color: ClicksoneColors.mutedText,
-                          fontSize: 11,
-                        ),
+                        "You're all caught up!",
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: (size.height - 170).clamp(90.0, 372.0),
+                  ),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      children: [
+                        for (final notice in notices.take(20))
+                          SizedBox(
+                            width: width,
+                            child: MenuItemButton(
+                              key: ValueKey('notice-${notice.id}'),
+                              onPressed: () => widget.onOpen(notice),
+                              child: _NoticeRow(notice: notice),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
-            ),
+            ],
           ),
+        ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Badge(
+      builder: (context, controller, _) => IconButton(
+        key: const ValueKey('client-bell'),
+        tooltip: 'Notifications',
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+        icon: Badge(
+          key: const ValueKey('notice-badge'),
           isLabelVisible: unread > 0,
           label: Text(unread > 99 ? '99+' : '$unread'),
           child: const Icon(Icons.notifications_none_rounded, size: 26),
@@ -480,4 +557,60 @@ class _Bell extends StatelessWidget {
       ),
     );
   }
+}
+
+class _NoticeRow extends StatelessWidget {
+  const _NoticeRow({required this.notice});
+  final ClientNotice notice;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(top: 6, right: 10),
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: notice.read ? Colors.transparent : ClicksoneColors.purple,
+            shape: BoxShape.circle,
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                notice.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: notice.read ? FontWeight.w500 : FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                notice.body,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: ClicksoneColors.mutedText,
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                timeAgo(notice.at),
+                style: const TextStyle(
+                  color: ClicksoneColors.mutedText,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }

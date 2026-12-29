@@ -9,8 +9,10 @@ team's replies and offers show here straight away.
 ## What it shows
 
 - **Header**: official ClicksOne website logo; Dashboard; Services (hover for all 14
-  services); Growth & Marketing (portfolio, Instagram and website links); the
+  services); Growth & Marketing (Website, Instagram and Behance); the
   bell with the client's notifications; the client's name with Log out.
+- **Clear All**: dismisses notifications for the signed-in account on this
+  browser and site. The mobile app keeps its own notification history.
 - **My orders**: a filter (Active, All, Delivered, Completed, Cancelled) and
   each order with its service picture, status, due date and price.
 - **Inbox**: the client's chat with the ClicksOne Team, with photos and files,
@@ -67,7 +69,5 @@ domains, or logging in does not work there.
 
 ## Still to confirm
 
-- The portfolio and Instagram links in `lib/client/data/client_models.dart`
-  (`companyLinks`) are placeholders until the real addresses are known.
 - The website's address for "Get started" (`clicksoneWebsite` in
   `lib/client/client_app.dart`).

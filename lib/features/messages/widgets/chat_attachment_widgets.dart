@@ -614,17 +614,7 @@ class _ChatPhotoState extends State<ChatPhoto> {
                   ),
                 ),
         ),
-        if (widget.pending)
-          _Uploading(progress: widget.progress)
-        else
-          Positioned(
-            right: 8,
-            bottom: 8,
-            child: _SaveBadge(
-              key: ValueKey('save-${widget.attachment.id}'),
-              onTap: () => saveAttachment(context, widget.attachment, bytes),
-            ),
-          ),
+        if (widget.pending) _Uploading(progress: widget.progress),
       ],
     );
   }
@@ -642,30 +632,6 @@ class _NoPreview extends StatelessWidget {
         'No preview for this photo.\nYou can still download it.',
         textAlign: TextAlign.center,
         style: TextStyle(color: Color(0xFF6B6480), fontSize: 12),
-      ),
-    ),
-  );
-}
-
-/// The small download button on a photo in a chat.
-class _SaveBadge extends StatelessWidget {
-  const _SaveBadge({required this.onTap, super.key});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: 'Download',
-    child: Material(
-      color: Colors.black.withValues(alpha: 0.55),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.all(7),
-          child: Icon(Icons.download_rounded, color: Colors.white, size: 18),
-        ),
       ),
     ),
   );

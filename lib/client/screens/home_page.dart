@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
+import '../data/notice_dismissals.dart';
 import 'client_widgets.dart';
 import 'header.dart';
 import 'inbox_section.dart';
@@ -37,6 +38,16 @@ class _HomePageState extends State<HomePage> {
   List<ClientChat> _chats = const [];
   List<ChatOffer> _offers = const [];
   List<ClientNotice> _notices = const [];
+  final _dismissals = const NoticeDismissals();
+  DateTime? _noticesClearedThrough;
+
+  List<ClientNotice> get _visibleNotices {
+    final cutoff = _noticesClearedThrough;
+    return cutoff == null
+        ? _notices
+        : _notices.where((notice) => notice.at.isAfter(cutoff)).toList();
+  }
+
   List<ClientService> _services = fallbackServices;
   bool _ordersLoaded = false;
   String? _chat;
@@ -50,6 +61,11 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     final repository = widget.repository;
+    try {
+      _noticesClearedThrough = _dismissals.read(repository.userId);
+    } on Object {
+      // A browser that disables storage can still show the notification inbox.
+    }
     void quiet(Object _) {}
     // Nothing arrives when someone stops typing: hide "Typing..." in time.
     _typingClock = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -118,6 +134,47 @@ class _HomePageState extends State<HomePage> {
         duration: const Duration(milliseconds: 400),
         curve: Curves.easeOutCubic,
         alignment: 0.1,
+      );
+    }
+  }
+
+  Future<void> _clearNotices() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear notifications'),
+        content: const Text(
+          'Are you sure you want to clear all notifications?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear All'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final notices = _visibleNotices;
+    if (notices.isEmpty) return;
+    // The repository streams newest first. A cutoff also hides records
+    // beyond the fetch limit, while notifications arriving later stay visible.
+    final cutoff = notices
+        .map((notice) => notice.at)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    try {
+      _dismissals.clearThrough(widget.repository.userId, cutoff);
+      final saved = _dismissals.read(widget.repository.userId);
+      setState(() => _noticesClearedThrough = saved);
+    } on Object {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not clear notifications on this browser.'),
+        ),
       );
     }
   }
@@ -211,7 +268,8 @@ class _HomePageState extends State<HomePage> {
           ClientHeader(
             user: widget.user,
             services: _services,
-            notices: _notices,
+            notices: _visibleNotices,
+            onClearNotices: _clearNotices,
             onService: _showService,
             onLink: (link) => openLink(link.url),
             onNotice: _openNotice,
@@ -250,6 +308,8 @@ class _HomePageState extends State<HomePage> {
                     ),
                   )
                 : SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.symmetric(
                       horizontal: width >= 700 ? 28 : 12,
                       vertical: 20,

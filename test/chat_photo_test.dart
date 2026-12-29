@@ -75,7 +75,8 @@ void main() {
     final size = tester.getSize(find.byType(ChatPhoto));
     expect(size.width / size.height, closeTo(1600 / 900, 0.02));
     expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.scaleDown);
-    expect(find.byKey(const ValueKey('save-shape')), findsOneWidget);
+    expect(find.byTooltip('Download'), findsNothing);
+    expect(find.byKey(const ValueKey('save-shape')), findsNothing);
     await tester.tap(find.byType(ChatPhoto));
     await _settle(tester);
     expect(find.byKey(const ValueKey('viewer-save')), findsOneWidget);
