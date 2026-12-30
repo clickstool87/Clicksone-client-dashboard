@@ -20,6 +20,9 @@ class _Cards implements OrderPayments {
   bool get takesCards => true;
 
   @override
+  bool supportsCurrency(String currency) => currency == 'USD';
+
+  @override
   Future<PaymentOutcome> pay(ServiceOrder order) async => outcomes.removeAt(0);
 }
 

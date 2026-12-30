@@ -55,6 +55,11 @@ ServiceOrder fixtureOrder(Map<String, dynamic> data) =>
     ServiceOrder.fromMap(data['offerId'] as String, data);
 
 class TestBank implements OrderPayments {
+  TestBank({this.currencies = const {'USD', 'PKR'}});
+  final Set<String> currencies;
+  @override
+  bool supportsCurrency(String currency) => currencies.contains(currency);
+
   final result = Completer<PaymentOutcome>();
   int attempts = 0;
   @override

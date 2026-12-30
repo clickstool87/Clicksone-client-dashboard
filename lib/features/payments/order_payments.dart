@@ -11,10 +11,11 @@ enum PaymentOutcome {
   /// Nothing was charged: the team was asked for payment details.
   requested,
 
-  /// The client closed the payment.
+  /// The adapter knows checkout closed before any charge could be made.
+  /// A cancellation redirect alone is insufficient.
   cancelled,
 
-  /// The payment did not go through.
+  /// Definitively failed before handoff. Unknown results must stay processing.
   failed,
 }
 
@@ -24,7 +25,17 @@ abstract interface class OrderPayments {
   /// True when the client can pay by card right away.
   bool get takesCards;
 
+  /// Checkout must keep the exact order currency, with no implied conversion.
+  bool supportsCurrency(String currency);
+
   Future<PaymentOutcome> pay(ServiceOrder order);
+}
+
+/// Optional, for gateways with a backend enquiry service. The service resolves
+/// the current user's attempt by order ID. It may refresh the order stream.
+/// This call cannot start checkout or return a payment verdict to Flutter.
+abstract interface class PaymentStatusEnquiry {
+  Future<void> requestStatusCheck(String orderId);
 }
 
 /// Used until a gateway is connected: asks the team to send payment details
@@ -36,6 +47,9 @@ class AskTeamPayments implements OrderPayments {
 
   @override
   bool get takesCards => false;
+
+  @override
+  bool supportsCurrency(String currency) => false;
 
   @override
   Future<PaymentOutcome> pay(ServiceOrder order) async {

@@ -6,6 +6,31 @@ import '../../payments/money.dart';
 String? _text(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
 
+// Malformed settlement data must not look like absent optional fields.
+bool _invalidPaymentData(Map<String, dynamic> data) {
+  for (final key in const [
+    'paymentMethod',
+    'paymentProvider',
+    'paymentTransactionId',
+    'paymentConfirmedBy',
+    'paymentStore',
+    'paymentProductId',
+    'cancellationReason',
+    'cancelledBy',
+  ]) {
+    if (data[key] != null && _text(data[key]) == null) return true;
+  }
+  for (final key in const [
+    'paidAt',
+    'refundedAt',
+    'cancelledAt',
+    'paymentRequestedAt',
+  ]) {
+    if (data[key] != null && dateFrom(data[key]) == null) return true;
+  }
+  return false;
+}
+
 /// Where an order is. Stored in Firestore as [value].
 enum OrderStatus {
   /// An accepted custom offer the client has not paid for yet.
@@ -61,6 +86,8 @@ class ServiceOrder {
     this.currency = 'USD',
     this.paymentReviewRequired = false,
     this.invalidDeadline = false,
+    this.invalidPaymentData = false,
+    this.awaitingServer = false,
     this.paymentFlowVersion,
     this.paymentMethod,
     this.paymentProvider,
@@ -91,68 +118,72 @@ class ServiceOrder {
 
   /// Reads a Firestore `orders` document. A server timestamp that has not
   /// arrived yet counts as now.
-  factory ServiceOrder.fromMap(String id, Map<String, dynamic> data) =>
-      ServiceOrder(
-        id: id,
-        serviceId: data['serviceId'] as String? ?? '',
-        serviceTitle: data['serviceTitle'] as String? ?? '',
-        specialistName: data['specialistName'] as String? ?? '',
-        packageId: data['packageId'] as String? ?? '',
-        packageName: data['packageName'] as String? ?? '',
-        packageDetails: data['packageDetails'] as String? ?? '',
-        price: data['price'] is int ? data['price'] as int : 0,
-        deliveryTime: data['deliveryTime'] as String? ?? '',
-        requirements: data['requirements'] as String? ?? '',
-        status: OrderStatus.fromValue(data['status'] as String?),
-        createdAt: dateFrom(data['createdAt']) ?? DateTime.now(),
-        conversationId: (data['conversationId'] as String?)?.isNotEmpty == true
-            ? data['conversationId'] as String
-            : null,
-        paymentStatus: _text(data['paymentStatus']),
-        currency:
-            _text(data['currency'])?.toUpperCase() ??
-            (data['offerId'] == null && data['currency'] == null ? 'USD' : ''),
-        paymentReviewRequired:
-            data['paymentReviewRequired'] != null &&
-            data['paymentReviewRequired'] != false,
-        invalidDeadline:
-            data['paymentDueAt'] != null &&
-            dateFrom(data['paymentDueAt']) == null,
-        paymentFlowVersion: switch (data['paymentFlowVersion']) {
-          null => null,
-          final int version => version,
-          _ => -1,
-        },
+  factory ServiceOrder.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool awaitingServer = false,
+  }) => ServiceOrder(
+    id: id,
+    awaitingServer: awaitingServer,
+    serviceId: data['serviceId'] as String? ?? '',
+    serviceTitle: data['serviceTitle'] as String? ?? '',
+    specialistName: data['specialistName'] as String? ?? '',
+    packageId: data['packageId'] as String? ?? '',
+    packageName: data['packageName'] as String? ?? '',
+    packageDetails: data['packageDetails'] as String? ?? '',
+    price: wholeUnits(data['price']),
+    deliveryTime: data['deliveryTime'] as String? ?? '',
+    requirements: data['requirements'] as String? ?? '',
+    status: OrderStatus.fromValue(data['status'] as String?),
+    createdAt: dateFrom(data['createdAt']) ?? DateTime.now(),
+    conversationId: (data['conversationId'] as String?)?.isNotEmpty == true
+        ? data['conversationId'] as String
+        : null,
+    paymentStatus: _text(data['paymentStatus']),
+    invalidPaymentData: _invalidPaymentData(data),
+    currency:
+        _text(data['currency'])?.toUpperCase() ??
+        (data['offerId'] == null && data['currency'] == null ? 'USD' : ''),
+    paymentReviewRequired:
+        data['paymentReviewRequired'] != null &&
+        data['paymentReviewRequired'] != false,
+    invalidDeadline:
+        data['paymentDueAt'] != null && dateFrom(data['paymentDueAt']) == null,
+    paymentFlowVersion: switch (data['paymentFlowVersion']) {
+      null => null,
+      final int version => version,
+      _ => -1,
+    },
 
-        paymentMethod: _text(data['paymentMethod']),
-        paymentProvider: _text(data['paymentProvider']),
-        paymentTransactionId: _text(data['paymentTransactionId']),
-        paymentConfirmedBy: _text(data['paymentConfirmedBy']),
-        paymentStore: _text(data['paymentStore']),
-        paymentProductId: _text(data['paymentProductId']),
-        refundedAt: dateFrom(data['refundedAt']),
-        firstReminderDueAt: dateFrom(data['firstReminderDueAt']),
-        finalReminderDueAt: dateFrom(data['finalReminderDueAt']),
-        firstReminderAt: dateFrom(data['firstReminderAt']),
-        finalReminderAt: dateFrom(data['finalReminderAt']),
-        cancelledAt: dateFrom(data['cancelledAt']),
-        cancellationReason: _text(data['cancellationReason']),
-        cancelledBy: _text(data['cancelledBy']),
-        offerId: data['offerId'] as String?,
-        revisions: (data['revisions'] as num?)?.toInt(),
-        paidAt: dateFrom(data['paidAt']),
-        paymentRequestedAt: dateFrom(data['paymentRequestedAt']),
-        revisionsUsed: ((data['revisionsUsed'] as num?)?.toInt() ?? 0).clamp(
-          0,
-          1 << 30,
-        ),
-        deliveredAt: dateFrom(data['deliveredAt']),
-        completedAt: dateFrom(data['completedAt']),
-        revisionRequestedAt: dateFrom(data['revisionRequestedAt']),
-        lastReminderAt: dateFrom(data['lastReminderAt']),
-        paymentDueAt: dateFrom(data['paymentDueAt']),
-        teamSeen: data['teamSeen'] as bool? ?? true,
-      );
+    paymentMethod: _text(data['paymentMethod']),
+    paymentProvider: _text(data['paymentProvider']),
+    paymentTransactionId: _text(data['paymentTransactionId']),
+    paymentConfirmedBy: _text(data['paymentConfirmedBy']),
+    paymentStore: _text(data['paymentStore']),
+    paymentProductId: _text(data['paymentProductId']),
+    refundedAt: dateFrom(data['refundedAt']),
+    firstReminderDueAt: dateFrom(data['firstReminderDueAt']),
+    finalReminderDueAt: dateFrom(data['finalReminderDueAt']),
+    firstReminderAt: dateFrom(data['firstReminderAt']),
+    finalReminderAt: dateFrom(data['finalReminderAt']),
+    cancelledAt: dateFrom(data['cancelledAt']),
+    cancellationReason: _text(data['cancellationReason']),
+    cancelledBy: _text(data['cancelledBy']),
+    offerId: data['offerId'] as String?,
+    revisions: (data['revisions'] as num?)?.toInt(),
+    paidAt: dateFrom(data['paidAt']),
+    paymentRequestedAt: dateFrom(data['paymentRequestedAt']),
+    revisionsUsed: ((data['revisionsUsed'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      1 << 30,
+    ),
+    deliveredAt: dateFrom(data['deliveredAt']),
+    completedAt: dateFrom(data['completedAt']),
+    revisionRequestedAt: dateFrom(data['revisionRequestedAt']),
+    lastReminderAt: dateFrom(data['lastReminderAt']),
+    paymentDueAt: dateFrom(data['paymentDueAt']),
+    teamSeen: data['teamSeen'] as bool? ?? true,
+  );
 
   final String id;
   final String serviceId;
@@ -174,6 +205,10 @@ class ServiceOrder {
   final String currency;
   final bool paymentReviewRequired;
   final bool invalidDeadline;
+  final bool invalidPaymentData;
+
+  /// Local snapshot metadata only. Never part of the creation map.
+  final bool awaitingServer;
   final int? paymentFlowVersion;
   final String? paymentMethod;
   final String? paymentProvider;
@@ -256,7 +291,24 @@ class ServiceOrder {
     return deliveredAt == null || !asked.isBefore(deliveredAt!);
   }
 
-  bool get isPaid => paymentStatus == 'paid';
+  // Earlier manual confirmations and package purchases predate gateway IDs.
+  bool get hasBankConfirmation =>
+      paymentTransactionId != null &&
+      paidAt != null &&
+      price > 0 &&
+      offerId == id &&
+      currency.isNotEmpty &&
+      !invalidPaymentData;
+
+  bool get isPaid =>
+      paymentStatus == 'paid' &&
+      (paymentFlowVersion == null ||
+          (paymentFlowVersion == 1 &&
+              hasBankConfirmation &&
+              refundedAt == null &&
+              (status == OrderStatus.inProgress ||
+                  status == OrderStatus.delivered ||
+                  status == OrderStatus.completed)));
 
   bool get awaitsPayment => status == OrderStatus.awaitingPayment;
 
@@ -266,7 +318,8 @@ class ServiceOrder {
   List<OrderStatus> get steps =>
       offerId == null ? OrderStatus.steps : OrderStatus.offerSteps;
 
-  String get formattedPrice => formatMoney(price, currency);
+  String get formattedPrice =>
+      price > 0 ? formatMoney(price, currency) : 'Price unavailable';
 
   /// Short number shown to the customer, e.g. "#A1B2C3".
   String get number =>
@@ -274,7 +327,15 @@ class ServiceOrder {
 
   bool get canCancel =>
       (status == OrderStatus.pending || awaitsPayment) &&
+      !awaitingServer &&
       !paymentReviewRequired &&
+      (paymentFlowVersion == null ||
+          (paymentFlowVersion == 1 &&
+              !invalidPaymentData &&
+              (paymentStatus == 'unpaid' || paymentStatus == 'failed') &&
+              paymentTransactionId == null &&
+              paidAt == null &&
+              refundedAt == null)) &&
       paymentStatus != 'processing' &&
       paymentStatus != 'verifying' &&
       !isPaid &&
@@ -310,6 +371,8 @@ class ServiceOrder {
     currency: currency,
     paymentReviewRequired: paymentReviewRequired,
     invalidDeadline: invalidDeadline,
+    invalidPaymentData: invalidPaymentData,
+    awaitingServer: awaitingServer,
     paymentFlowVersion: paymentFlowVersion,
     paymentMethod: paymentMethod,
     paymentProvider: paymentProvider,

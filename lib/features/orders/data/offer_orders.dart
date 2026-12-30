@@ -25,6 +25,7 @@ class OfferOrders {
       'teamSeen': false,
     };
     if (!accept) return ref.update(change);
+    if (!offer.hasValidTerms) throw StateError('Offer price unavailable');
     try {
       await (db.batch()
             ..update(ref, change)
@@ -46,6 +47,7 @@ class OfferOrders {
         .where('userId', isEqualTo: uid)
         .get();
     if (mine.docs.any((doc) => doc.id == offer.id)) return;
+    if (!offer.hasValidTerms) throw StateError('Offer price unavailable');
     await _order(offer.id).set(_data(offer));
   }
 

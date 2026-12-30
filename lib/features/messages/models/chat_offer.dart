@@ -98,7 +98,11 @@ class ChatOffer {
   bool canRespond([DateTime? now]) =>
       effectiveStatus(now) == OfferStatus.pending;
 
-  String get priceLabel => formatMoney(price, currency);
+  bool get hasValidTerms =>
+      price > 0 && RegExp(r'^[A-Z]{3}$').hasMatch(currency);
+
+  String get priceLabel =>
+      hasValidTerms ? formatMoney(price, currency) : 'Price unavailable';
 
   String get deliveryLabel =>
       '$deliveryDays ${deliveryDays == 1 ? 'day' : 'days'} delivery';
@@ -117,8 +121,12 @@ class ChatOffer {
     serviceTitle: data['serviceTitle'] as String? ?? 'Custom offer',
     specialistName: data['specialistName'] as String? ?? '',
     description: data['description'] as String? ?? '',
-    price: (data['price'] as num?)?.toInt() ?? 0,
-    currency: data['currency'] as String? ?? 'USD',
+    price: wholeUnits(data['price']),
+    currency: switch (data['currency']) {
+      null => 'USD', // Existing offers from before currency was stored.
+      final String code => code.trim().toUpperCase(),
+      _ => '',
+    },
     deliveryDays: (data['deliveryDays'] as num?)?.toInt() ?? 1,
     revisions: (data['revisions'] as num?)?.toInt() ?? 0,
     includes: [

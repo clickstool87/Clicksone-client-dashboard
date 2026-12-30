@@ -18,16 +18,18 @@ Finder key(String value) => find.byKey(ValueKey(value));
 
 Future<void> show(
   WidgetTester tester,
-  DemoClientRepository repo,
+  ClientRepository repo,
   ServiceOrder order, {
-  TestBank? bank,
+  OrderPayments? bank,
+  ChatOffer? offer,
+  DateTime Function()? now,
   bool dark = false,
   Size size = const Size(1280, 900),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  repo.publishOrder(order);
+  if (repo is DemoClientRepository) repo.publishOrder(order);
   await tester.pumpWidget(
     MaterialApp(
       theme: dark ? ClicksoneTheme.dark : ClicksoneTheme.light,
@@ -40,6 +42,8 @@ Future<void> show(
               initial: order,
               repository: repo,
               payments: bank,
+              offer: offer,
+              now: now,
             ),
             child: const Text('Open'),
           ),

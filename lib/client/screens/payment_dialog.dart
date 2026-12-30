@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
@@ -17,6 +19,7 @@ Future<void> showOrderPayment(
   ServiceOrder? initial,
   ChatOffer? offer,
   OrderPayments? payments,
+  DateTime Function()? now,
 }) async {
   final selected = await showDialog<ServiceOrder>(
     context: context,
@@ -25,6 +28,7 @@ Future<void> showOrderPayment(
       repository: repository,
       initial: initial,
       payments: payments,
+      now: now,
       offer: offer,
     ),
   );
@@ -41,6 +45,7 @@ class PaymentDialog extends StatefulWidget {
     required this.repository,
     this.initial,
     this.payments,
+    this.now,
     this.offer,
     super.key,
   });
@@ -48,6 +53,7 @@ class PaymentDialog extends StatefulWidget {
   final ClientRepository repository;
   final ServiceOrder? initial;
   final OrderPayments? payments;
+  final DateTime Function()? now;
   final ChatOffer? offer;
 
   @override
@@ -55,24 +61,96 @@ class PaymentDialog extends StatefulWidget {
 }
 
 class _PaymentDialogState extends State<PaymentDialog> {
+  // An interrupted bank attempt can outlive this route. Keep the guard
+  // scoped to this signed-in repository until the order stream advances.
+  static final _attempts =
+      Expando<Map<String, ({String status, Object token})>>();
+  late final _pending = _attempts[widget.repository] ??= {};
   late final _legacy = AskTeamPayments(widget.repository.requestPayment);
   ServiceOrder? _current;
-  late final _order = widget.repository.orders().map((orders) {
-    final current = orders.where((o) => o.id == widget.orderId).firstOrNull;
-    if (_current?.paymentStatus != current?.paymentStatus) {
-      _outcome = null;
-      _interrupted = false;
-    }
-    _current = current;
-    return current;
-  });
+  // A UI wait limit only. It never sets a financial deadline or starts a retry.
+  static const _responseWait = Duration(seconds: 30);
+  late Stream<ServiceOrder?> _order = _watchOrder();
+  Stream<ServiceOrder?> _watchOrder() {
+    var received = false;
+    return widget.repository
+        .orders()
+        .timeout(
+          _responseWait,
+          onTimeout: (sink) {
+            if (!received) sink.addError(TimeoutException('Order unavailable'));
+          },
+        )
+        .map((orders) {
+          received = true;
+          final current = orders
+              .where((o) => o.id == widget.orderId)
+              .firstOrNull;
+          if (current != null &&
+              !current.awaitingServer &&
+              current.paymentStatus != _pending[current.id]?.status) {
+            _pending.remove(current.id);
+          }
+          if (current != null &&
+              !current.awaitingServer &&
+              (_current?.paymentStatus != current.paymentStatus ||
+                  _current?.awaitingServer == true)) {
+            _active = null;
+            _enquiry = null;
+            _checkMessage = null;
+            _outcome = null;
+            _interrupted = false;
+          }
+          _current = current;
+          return current;
+        });
+  }
+
   PaymentOutcome? _outcome;
-  bool _busy = false;
+  Object? _active;
+  Object? _enquiry;
+  String? _checkMessage;
+  bool get _busy => _active != null;
   bool _interrupted = false;
 
+  Future<void> _checkStatus(PaymentStatusEnquiry service) async {
+    if (_enquiry != null) return;
+    final token = Object();
+    setState(() {
+      _enquiry = token;
+      _checkMessage = null;
+    });
+    String message;
+    try {
+      await service.requestStatusCheck(widget.orderId).timeout(_responseWait);
+      message = 'Waiting for confirmation. Please don’t pay again.';
+    } on Object {
+      message =
+          'Status unavailable. Reconnect and check again. Please don’t pay again.';
+    }
+    if (!mounted || _enquiry != token) return;
+    setState(() {
+      _enquiry = null;
+      _checkMessage = message;
+    });
+  }
+
+  bool _termsConflict(ServiceOrder order) {
+    final offer = widget.offer;
+    return offer != null &&
+        (offer.id != order.offerId ||
+            offer.price != order.price ||
+            offer.currency != order.currency ||
+            (offer.userId.isNotEmpty &&
+                offer.userId != widget.repository.userId));
+  }
+
   OrderPayments? _provider(ServiceOrder order, DateTime now) {
+    if (_termsConflict(order) || _pending.containsKey(order.id)) return null;
     if (order.canRequestDetails(now)) return _legacy;
-    if (order.canCheckout(now) && widget.payments?.takesCards == true) {
+    if (order.canCheckout(now) &&
+        widget.payments?.takesCards == true &&
+        widget.payments!.supportsCurrency(order.currency)) {
       return widget.payments;
     }
     return null;
@@ -85,21 +163,42 @@ class _PaymentDialogState extends State<PaymentDialog> {
         _outcome == PaymentOutcome.requested) {
       return;
     }
-    final provider = _provider(order, DateTime.now());
+    final provider = _provider(
+      order,
+      (widget.now?.call() ?? DateTime.now()).toUtc(),
+    );
     if (provider == null) return;
+    final token = Object();
+    if (provider.takesCards) {
+      _pending[order.id] = (status: order.paymentStatus!, token: token);
+    }
     setState(() {
-      _busy = true;
+      _active = token;
       _outcome = null;
       _interrupted = false;
     });
     try {
-      final result = await provider.pay(order);
-      if (mounted && _current?.paymentStatus == order.paymentStatus) {
+      final result = await provider.pay(order).timeout(_responseWait);
+      if (provider.takesCards && _pending[order.id]?.token != token) return;
+      if (provider.takesCards && result == PaymentOutcome.requested) {
+        throw const FormatException('Unexpected checkout result');
+      }
+      if (provider.takesCards &&
+          (result == PaymentOutcome.failed ||
+              result == PaymentOutcome.cancelled)) {
+        _pending.remove(order.id);
+      }
+      if (mounted &&
+          _active == token &&
+          _current?.paymentStatus == order.paymentStatus) {
         setState(() => _outcome = result);
       }
     } on Object {
+      if (provider.takesCards && _pending[order.id]?.token != token) return;
       // Lost contact may mean an open bank attempt. Do not assume failure.
-      if (mounted && _current?.paymentStatus == order.paymentStatus) {
+      if (mounted &&
+          _active == token &&
+          _current?.paymentStatus == order.paymentStatus) {
         setState(() {
           _interrupted = true;
           _outcome = provider.takesCards
@@ -108,7 +207,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
         });
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && _active == token) setState(() => _active = null);
     }
   }
 
@@ -169,15 +268,28 @@ class _PaymentDialogState extends State<PaymentDialog> {
                 if (snapshot.hasError || o == null) {
                   return Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(
-                      snapshot.hasError
-                          ? 'We couldn’t refresh this order. Please reopen it when connected.'
-                          : 'Order not found',
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          snapshot.hasError
+                              ? 'We couldn’t refresh this order. Check your connection.'
+                              : 'Order not found',
+                        ),
+                        if (snapshot.hasError)
+                          TextButton(
+                            key: const ValueKey('payment-reconnect'),
+                            onPressed: () =>
+                                setState(() => _order = _watchOrder()),
+                            child: const Text('Reload order'),
+                          ),
+                      ],
                     ),
                   );
                 }
                 return PaymentClock(
                   order: o,
+                  now: widget.now,
                   builder: (now, state) => _content(o, now, state),
                 );
               },
@@ -191,7 +303,15 @@ class _PaymentDialogState extends State<PaymentDialog> {
   Widget _content(ServiceOrder o, DateTime now, PaymentState state) {
     final c = context.colors;
     final open = state == PaymentState.unpaid || state == PaymentState.failed;
-    final waiting = _busy || _outcome == PaymentOutcome.processing;
+    final waiting =
+        _busy ||
+        _pending.containsKey(o.id) ||
+        _outcome == PaymentOutcome.processing;
+    final conflict = _termsConflict(o);
+    final currencyBlocked =
+        o.canCheckout(now) &&
+        widget.payments?.takesCards == true &&
+        !widget.payments!.supportsCurrency(o.currency);
     final legacy = o.canRequestDetails(now);
     final provider = _provider(o, now);
     if ((open || (state == PaymentState.expired && o.awaitsPayment)) &&
@@ -204,9 +324,11 @@ class _PaymentDialogState extends State<PaymentDialog> {
     }
     final payable =
         (state == PaymentState.unpaid || state == PaymentState.failed) &&
+        !conflict &&
+        !currencyBlocked &&
         (legacy || o.canCheckout(now));
     final offer = widget.offer;
-    final description = offer?.id == o.offerId
+    final description = !conflict && offer?.id == o.offerId
         ? offer?.description.trim()
         : null;
     final paid = state == PaymentState.paid;
@@ -296,6 +418,28 @@ class _PaymentDialogState extends State<PaymentDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (o.awaitingServer)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'Waiting for an up-to-date order. Check your connection before paying.',
+                      key: ValueKey('payment-awaiting-server'),
+                    ),
+                  ),
+                if (conflict || currencyBlocked)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      conflict
+                          ? 'Order details differ from the accepted offer. Please contact the ClicksOne Team before paying.'
+                          : 'Checkout is unavailable in ${o.currency}. No currency conversion has been applied.',
+                      key: const ValueKey('payment-terms-conflict'),
+                      style: TextStyle(
+                        color: c.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 if (state != PaymentState.unpaid) ...[
                   _Notice(
                     state,
@@ -304,6 +448,25 @@ class _PaymentDialogState extends State<PaymentDialog> {
                   ),
                   const SizedBox(height: 12),
                 ],
+                if (state == PaymentState.processing &&
+                    !o.awaitingServer &&
+                    o.paymentFlowVersion == 1 &&
+                    !_busy)
+                  if (widget.payments case final PaymentStatusEnquiry service)
+                    Column(
+                      children: [
+                        TextButton(
+                          key: const ValueKey('payment-check-status'),
+                          onPressed: _enquiry == null
+                              ? () => _checkStatus(service)
+                              : null,
+                          child: Text(
+                            _enquiry == null ? 'Check status' : 'Checking…',
+                          ),
+                        ),
+                        if (_checkMessage case final message?) Text(message),
+                      ],
+                    ),
                 if (o.paymentDueAt != null && !paid && !refund) ...[
                   PaymentDeadline(o, now),
                   const SizedBox(height: 10),
@@ -373,7 +536,10 @@ class _PaymentDialogState extends State<PaymentDialog> {
                       height: 1.4,
                     ),
                   )
-                else if (open &&
+                else if (!conflict &&
+                    !o.awaitingServer &&
+                    !currencyBlocked &&
+                    open &&
                     state != PaymentState.processing &&
                     state != PaymentState.requested &&
                     provider == null &&

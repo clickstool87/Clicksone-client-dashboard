@@ -27,6 +27,27 @@ extension OrderPaymentPolicy on ServiceOrder {
 
   PaymentState paymentState(DateTime now) {
     if (paymentReviewRequired) return PaymentState.review;
+    if (paymentFlowVersion != null &&
+        (paymentFlowVersion != 1 ||
+            invalidPaymentData ||
+            (awaitingServer &&
+                (paymentStatus == 'paid' || paymentStatus == 'refunded')) ||
+            (paymentStatus == 'paid' && !isPaid) ||
+            (paymentStatus == 'refunded' &&
+                (!hasBankConfirmation || refundedAt == null)))) {
+      return PaymentState.unknown;
+    }
+    if (!const {
+      'unpaid',
+      'failed',
+      'paid',
+      'refunded',
+      'processing',
+      'verifying',
+      'requested',
+    }.contains(paymentStatus)) {
+      return PaymentState.unknown;
+    }
     if (paymentStatus == 'refunded') return PaymentState.refunded;
     if (status == OrderStatus.cancelled) {
       return cancellationReason == 'payment_expired'
@@ -38,9 +59,6 @@ extension OrderPaymentPolicy on ServiceOrder {
       return PaymentState.processing;
     }
     if (paymentStatus == 'requested') return PaymentState.requested;
-    if (paymentStatus != 'unpaid' && paymentStatus != 'failed') {
-      return PaymentState.unknown;
-    }
     if (awaitsPayment && paymentDueAt != null && !now.isBefore(paymentDueAt!)) {
       return PaymentState.expired;
     }
@@ -54,13 +72,19 @@ extension OrderPaymentPolicy on ServiceOrder {
       offerId == id &&
       id.isNotEmpty &&
       awaitsPayment &&
+      !awaitingServer &&
       !paymentReviewRequired &&
       !invalidDeadline &&
+      !invalidPaymentData &&
       price > 0 &&
       (currency == 'USD' || currency == 'PKR') &&
       paidAt == null &&
+      paymentTransactionId == null &&
+      paymentConfirmedBy == null &&
       refundedAt == null &&
       cancelledAt == null &&
+      cancellationReason == null &&
+      cancelledBy == null &&
       paymentRequestedAt == null &&
       paymentStore == null &&
       paymentProductId == null &&

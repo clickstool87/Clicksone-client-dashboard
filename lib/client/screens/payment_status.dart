@@ -9,8 +9,14 @@ import '../data/client_models.dart';
 /// Recompute from the absolute deadline on every tick and browser resume.
 /// Timers change presentation only. Expiry never writes to the order.
 class PaymentClock extends StatefulWidget {
-  const PaymentClock({required this.order, required this.builder, super.key});
+  const PaymentClock({
+    required this.order,
+    required this.builder,
+    this.now,
+    super.key,
+  });
   final ServiceOrder order;
+  final DateTime Function()? now;
   final Widget Function(DateTime now, PaymentState state) builder;
   @override
   State<PaymentClock> createState() => _PaymentClockState();
@@ -40,18 +46,18 @@ class _PaymentClockState extends State<PaymentClock>
   @override
   Widget build(BuildContext context) {
     _timer?.cancel();
-    final now = DateTime.now();
+    final now = (widget.now?.call() ?? DateTime.now()).toUtc();
     final state = widget.order.paymentState(now);
     final due = widget.order.paymentDueAt;
     if (due != null &&
         widget.order.awaitsPayment &&
         (state == PaymentState.unpaid || state == PaymentState.failed) &&
         due.isAfter(now)) {
-      final remaining = due.difference(now).inMilliseconds;
-      final next = remaining % Duration.millisecondsPerMinute;
+      final remaining = due.toUtc().difference(now).inMicroseconds;
+      final next = remaining % Duration.microsecondsPerMinute;
       _timer = Timer(
         Duration(
-          milliseconds: next == 0 ? Duration.millisecondsPerMinute : next,
+          microseconds: next == 0 ? Duration.microsecondsPerMinute : next,
         ),
         () {
           if (mounted) setState(() {});
@@ -64,7 +70,7 @@ class _PaymentClockState extends State<PaymentClock>
 
 String timeRemaining(Duration remaining) {
   if (remaining <= Duration.zero) return 'Payment expired';
-  final minutes = (remaining.inMilliseconds / Duration.millisecondsPerMinute)
+  final minutes = (remaining.inMicroseconds / Duration.microsecondsPerMinute)
       .ceil();
   return '${minutes ~/ 1440}d ${minutes ~/ 60 % 24}h ${minutes % 60}m remaining';
 }
@@ -124,18 +130,19 @@ class PaymentDeadline extends StatelessWidget {
   Widget build(BuildContext context) {
     final due = order.paymentDueAt;
     if (due == null) return const SizedBox.shrink();
-    final remaining = due.difference(now);
+    final remaining = due.toUtc().difference(now.toUtc());
     final state = order.paymentState(now);
     final active =
         order.awaitsPayment &&
         (state == PaymentState.failed || state == PaymentState.unpaid);
+    final finalWarning = active && order.finalReminderAt != null;
     final color = paymentColor(
       context,
       !active
           ? PaymentState.unknown
           : remaining <= const Duration(hours: 6)
           ? PaymentState.expired
-          : remaining <= const Duration(hours: 24)
+          : finalWarning || remaining <= const Duration(hours: 24)
           ? PaymentState.unpaid
           : PaymentState.processing,
     );
@@ -154,6 +161,11 @@ class PaymentDeadline extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (finalWarning)
+                  Text(
+                    'Final payment reminder',
+                    style: TextStyle(color: color, fontWeight: FontWeight.w700),
+                  ),
                 Text(
                   active ? timeRemaining(remaining) : 'Payment deadline',
                   style: TextStyle(color: color, fontWeight: FontWeight.w800),

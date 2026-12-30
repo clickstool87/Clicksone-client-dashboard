@@ -763,7 +763,9 @@ class _InboxSectionState extends State<InboxSection> {
                               ),
                               FilledButton(
                                 key: ValueKey('accept-${offer.id}'),
-                                onPressed: () => _answer(offer, accept: true),
+                                onPressed: offer.hasValidTerms
+                                    ? () => _answer(offer, accept: true)
+                                    : null,
                                 child: const Text('Accept offer'),
                               ),
                             ],

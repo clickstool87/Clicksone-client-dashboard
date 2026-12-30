@@ -101,11 +101,16 @@ class FirestoreClientRepository implements ClientRepository {
   Stream<List<ServiceOrder>> orders() => db
       .collection('orders')
       .where('userId', isEqualTo: userId)
-      .snapshots()
+      .snapshots(includeMetadataChanges: true)
       .map(
         (snapshot) => [
           for (final doc in snapshot.docs)
-            ServiceOrder.fromMap(doc.id, doc.data()),
+            ServiceOrder.fromMap(
+              doc.id,
+              doc.data(),
+              awaitingServer:
+                  doc.metadata.isFromCache || doc.metadata.hasPendingWrites,
+            ),
         ]..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
       );
 
