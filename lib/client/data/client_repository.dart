@@ -166,7 +166,14 @@ class FirestoreClientRepository implements ClientRepository {
       .map(
         (snapshot) => [
           for (final doc in snapshot.docs)
-            ClientNotice.fromMap(doc.id, doc.data()),
+            ClientNotice.fromMap(
+              doc.id,
+              doc.data(),
+              silent:
+                  snapshot.metadata.isFromCache ||
+                  doc.metadata.hasPendingWrites ||
+                  doc.data()['senderId'] == userId,
+            ),
         ],
       );
 

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
-import 'chime_button.dart';
 import 'client_widgets.dart';
 
 /// The bar at the top: the ClicksOne logo on the left, Dashboard, Services and
@@ -21,7 +20,6 @@ class ClientHeader extends StatelessWidget {
     required this.onClearNotices,
     required this.onLogOut,
     this.onToggleTheme,
-    this.noticesLoaded = true,
     super.key,
   });
 
@@ -34,7 +32,6 @@ class ClientHeader extends StatelessWidget {
   final VoidCallback onClearNotices;
   final VoidCallback onLogOut;
   final VoidCallback? onToggleTheme;
-  final bool noticesLoaded;
 
   @override
   Widget build(BuildContext context) {
@@ -159,11 +156,6 @@ class ClientHeader extends StatelessWidget {
                 ),
               ),
             ),
-          ChimeButton(
-            key: ValueKey(user.uid),
-            uid: user.uid,
-            notices: noticesLoaded ? notices : null,
-          ),
           SizedBox(
             width: narrow ? 40 : 48,
             child: _Bell(
@@ -527,8 +519,8 @@ class _BellState extends State<_Bell> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final unread = widget.notices.where((notice) => !notice.read).length;
-    final width = (size.width - 32).clamp(200.0, 360.0);
+    final unread = widget.notices.length;
+    final width = (size.width - 32).clamp(200.0, 392.0);
     final notices = widget.notices;
     return MenuAnchor(
       controller: _controller,
@@ -595,12 +587,19 @@ class _BellState extends State<_Bell> {
                   ),
                   child: SingleChildScrollView(
                     primary: false,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
                       children: [
-                        for (final notice in notices.take(20))
+                        for (final notice in notices)
                           SizedBox(
                             width: width,
                             child: MenuItemButton(
+                              style: MenuItemButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                              ),
                               key: ValueKey('notice-${notice.id}'),
                               onPressed: () => widget.onOpen(notice),
                               child: _NoticeRow(notice: notice),
@@ -621,6 +620,8 @@ class _BellState extends State<_Bell> {
             controller.isOpen ? controller.close() : controller.open(),
         icon: Badge(
           key: const ValueKey('notice-badge'),
+          backgroundColor: const Color(0xFFD42750),
+          textColor: Colors.white,
           isLabelVisible: unread > 0,
           label: Text(unread > 99 ? '99+' : '$unread'),
           child: const Icon(Icons.notifications_none_rounded, size: 26),
@@ -635,47 +636,99 @@ class _NoticeRow extends StatelessWidget {
   final ClientNotice notice;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          margin: const EdgeInsets.only(top: 6, right: 10),
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: notice.read ? Colors.transparent : context.colors.accentText,
-            shape: BoxShape.circle,
-          ),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                notice.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: notice.read ? FontWeight.w500 : FontWeight.w700,
-                  fontSize: 13,
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final description = '${notice.type} ${notice.title}'.toLowerCase();
+    final (category, icon) = switch (description) {
+      _
+          when description.contains('payment') ||
+              description.contains('refund') =>
+        ('Payment', Icons.payments_outlined),
+      _ when description.contains('revision') => (
+        'Revision',
+        Icons.edit_note_rounded,
+      ),
+      _ when description.contains('deliver') => (
+        'Delivery',
+        Icons.inventory_2_outlined,
+      ),
+      _ when description.contains('offer') => (
+        'Custom offer',
+        Icons.local_offer_outlined,
+      ),
+      _ when notice.orderId.isNotEmpty || description.contains('order') => (
+        'Order',
+        Icons.receipt_long_outlined,
+      ),
+      _
+          when notice.conversationId.isNotEmpty ||
+              description.contains('message') =>
+        ('Message', Icons.chat_bubble_outline_rounded),
+      _ => ('Update', Icons.notifications_none_rounded),
+    };
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: colors.accentText),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.accentText,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      timeAgo(notice.at),
+                      style: TextStyle(color: colors.mutedText, fontSize: 11),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(Icons.circle, size: 7, color: colors.accentText),
+                  ],
                 ),
-              ),
-              Text(
-                notice.body,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: context.colors.mutedText, fontSize: 12),
-              ),
-              Text(
-                timeAgo(notice.at),
-                style: TextStyle(color: context.colors.mutedText, fontSize: 11),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  notice.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.text,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                if (notice.body.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    notice.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.mutedText, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
 import '../data/notice_dismissals.dart';
+import 'chime_button.dart';
 import 'client_widgets.dart';
 import 'header.dart';
 import 'inbox_section.dart';
@@ -40,15 +41,21 @@ class _HomePageState extends State<HomePage> {
   List<ClientChat> _chats = const [];
   List<ChatOffer> _offers = const [];
   List<ClientNotice> _notices = const [];
-  bool _noticesLoaded = false;
+  late final AutomaticChime _chime;
+  final _opening = <String>{};
   final _dismissals = const NoticeDismissals();
   DateTime? _noticesClearedThrough;
 
   List<ClientNotice> get _visibleNotices {
     final cutoff = _noticesClearedThrough;
-    return cutoff == null
-        ? _notices
-        : _notices.where((notice) => notice.at.isAfter(cutoff)).toList();
+    return _notices
+        .where(
+          (n) =>
+              !n.read &&
+              !_opening.contains(n.id) &&
+              (cutoff == null || n.at.isAfter(cutoff)),
+        )
+        .toList();
   }
 
   List<ClientService> _services = fallbackServices;
@@ -63,6 +70,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _chime = AutomaticChime();
     final repository = widget.repository;
     try {
       _noticesClearedThrough = _dismissals.read(repository.userId);
@@ -104,8 +112,10 @@ class _HomePageState extends State<HomePage> {
       ..add(
         repository.notices().listen(
           (notices) => setState(() {
-            _notices = notices;
-            _noticesLoaded = true;
+            // Keep the newest entry per document when batches overlap.
+            final ids = <String>{};
+            _notices = notices.where((n) => ids.add(n.id)).toList();
+            _chime.update(_notices);
           }),
           onError: quiet,
         ),
@@ -122,6 +132,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _chime.dispose();
     _typingClock.cancel();
     for (final subscription in _subscriptions) {
       subscription.cancel();
@@ -185,10 +196,28 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openNotice(ClientNotice notice) async {
-    if (!notice.read) {
-      unawaited(widget.repository.markNoticeRead(notice).catchError((_) {}));
+  Future<void> _saveRead(ClientNotice notice) async {
+    try {
+      await widget.repository.markNoticeRead(notice);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not mark notification as read. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _opening.remove(notice.id));
     }
+  }
+
+  Future<void> _openNotice(ClientNotice notice) async {
+    if (!_visibleNotices.any((n) => n.id == notice.id)) return;
+    setState(() => _opening.add(notice.id));
+    unawaited(_saveRead(notice));
     // Payment milestones always resolve the current user's live order,
     // even if a reminder is stale or the initial list hasn't arrived yet.
     final title = notice.title.trim().toLowerCase();
@@ -293,7 +322,6 @@ class _HomePageState extends State<HomePage> {
             user: widget.user,
             services: _services,
             notices: _visibleNotices,
-            noticesLoaded: _noticesLoaded,
             onClearNotices: _clearNotices,
             onService: _showService,
             onLink: (link) => openLink(link.url),

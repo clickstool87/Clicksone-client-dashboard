@@ -192,27 +192,32 @@ class ClientNotice {
     required this.title,
     required this.body,
     required this.at,
+    this.silent = false,
     this.type = 'system',
     this.read = false,
     this.conversationId = '',
     this.orderId = '',
   });
 
-  factory ClientNotice.fromMap(String id, Map<String, dynamic> data) =>
-      ClientNotice(
-        id: id,
-        // Titles, and the text of order notices, are written by the
-        // dashboards. Other texts quote a chat message: leave those alone.
-        title: _corrected(data['title']),
-        body: data['type'] == 'order'
-            ? _corrected(data['body'])
-            : data['body'] as String? ?? '',
-        at: dateFrom(data['createdAt']) ?? DateTime.now(),
-        type: data['type'] as String? ?? 'system',
-        read: data['read'] == true,
-        conversationId: data['conversationId'] as String? ?? '',
-        orderId: data['orderId'] as String? ?? '',
-      );
+  factory ClientNotice.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool silent = false,
+  }) => ClientNotice(
+    id: id,
+    // Titles, and the text of order notices, are written by the
+    // dashboards. Other texts quote a chat message: leave those alone.
+    silent: silent || dateFrom(data['createdAt']) == null,
+    title: _corrected(data['title']),
+    body: data['type'] == 'order'
+        ? _corrected(data['body'])
+        : data['body'] as String? ?? '',
+    at: dateFrom(data['createdAt']) ?? DateTime.now(),
+    type: data['type'] as String? ?? 'system',
+    read: data['read'] == true,
+    conversationId: data['conversationId'] as String? ?? '',
+    orderId: data['orderId'] as String? ?? '',
+  );
 
   static String _corrected(Object? text) =>
       (text as String? ?? '').replaceAll(_oldTeamName, teamName);
@@ -220,6 +225,7 @@ class ClientNotice {
   final String id;
   final String title;
   final String body;
+  final bool silent;
   final DateTime at;
   final String type;
   final bool read;

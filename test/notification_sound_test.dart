@@ -60,6 +60,18 @@ void main() {
     }
     expect(ChimeFeed(start).update([event('payment')]), isFalse);
   });
+  test('Cached and outgoing changes cannot ring on server replay', () {
+    final feed = ChimeFeed(start)..update([]);
+    for (final id in ['cached', 'own']) {
+      expect(
+        feed.update([
+          ClientNotice(id: id, title: id, body: '', at: start, silent: true),
+        ]),
+        isFalse,
+      );
+      expect(feed.update([event(id)]), isFalse);
+    }
+  });
   for (final width in [
     320.0,
     350.0,
@@ -70,50 +82,34 @@ void main() {
     1190.0,
     1440.0,
   ]) {
-    testWidgets(
-      'Speaker fits beside the bell and handles unavailable audio at $width',
-      (t) async {
-        final repo = await openDashboard(t, size: Size(width, 900));
-        final button = find.byKey(const ValueKey('client-notification-sound'));
-        final bell = find.byKey(const ValueKey('client-bell'));
-        final theme = find.byKey(const ValueKey('client-theme-toggle'));
-        expect(
-          t.getRect(button).right,
-          lessThanOrEqualTo(t.getRect(bell).left),
-        );
-        expect(
-          t.getRect(button).left,
-          greaterThanOrEqualTo(t.getRect(theme).right),
-        );
-        expect(
-          t.getSize(find.byKey(const ValueKey('header-logo'))).width,
-          width < 350 ? 112 : 141,
-        );
-        await t.tap(button);
-        // A synthetic tester tap can leave Chrome awaiting a trusted gesture.
-        await t.pump(const Duration(seconds: 3));
-        await t.pumpAndSettle();
-        if (find.byTooltip('Mute notification sound').evaluate().isNotEmpty) {
-          await t.tap(button);
-          await t.pumpAndSettle();
-        }
-        expect(find.byTooltip('Enable notification sound'), findsOneWidget);
-        await t.tap(theme);
-        await t.pumpAndSettle();
-        repo.addNotice(
-          ClientNotice(
-            id: 'sound-test',
-            title: 'New team message',
-            body: 'Example',
-            at: DateTime.now(),
-          ),
-        );
-        await t.pumpAndSettle();
-        await t.tap(bell);
-        await t.pumpAndSettle();
-        expect(find.text('New team message'), findsOneWidget);
-        expect(t.takeException(), isNull);
-      },
-    );
+    testWidgets('Automatic sound has no visible control at $width', (t) async {
+      final repo = await openDashboard(t, size: Size(width, 900));
+      final button = find.byKey(const ValueKey('client-notification-sound'));
+      final bell = find.byKey(const ValueKey('client-bell'));
+      final theme = find.byKey(const ValueKey('client-theme-toggle'));
+      expect(button, findsNothing);
+      expect(t.getRect(theme).right, lessThanOrEqualTo(t.getRect(bell).left));
+      expect(
+        t.getSize(find.byKey(const ValueKey('header-logo'))).width,
+        width < 350 ? 112 : 141,
+      );
+      expect(find.byTooltip('Enable notification sound'), findsNothing);
+      expect(find.byTooltip('Mute notification sound'), findsNothing);
+      await t.tap(theme);
+      await t.pumpAndSettle();
+      repo.addNotice(
+        ClientNotice(
+          id: 'sound-test',
+          title: 'New team message',
+          body: 'Example',
+          at: DateTime.now(),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(bell);
+      await t.pumpAndSettle();
+      expect(find.text('New team message'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
   }
 }

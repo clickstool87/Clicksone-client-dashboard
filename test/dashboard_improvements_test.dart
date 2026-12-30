@@ -45,6 +45,103 @@ Future<void> _bell(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'Open once, keep other alerts, persist across login and allow fresh chat alerts',
+    (tester) async {
+      final repo = DemoClientRepository();
+      void add(String id) => repo.addNotice(
+        ClientNotice(
+          id: id,
+          title: 'New message',
+          body: 'Hi',
+          conversationId: 'chat-1',
+          at: DateTime.now(),
+        ),
+      );
+      Future<void> load() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: HomePage(
+              user: _testUser,
+              repository: repo,
+              onLogOut: () async {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      void count(int value) {
+        final badge = tester.widget<Badge>(
+          find.byKey(const ValueKey('notice-badge')),
+        );
+        expect(badge.isLabelVisible, value > 0);
+        expect((badge.label as Text).data, '$value');
+      }
+
+      add('second');
+      await load();
+      await _bell(tester);
+      count(2);
+      final tap = tester
+          .widget<MenuItemButton>(find.byKey(const ValueKey('notice-second')))
+          .onPressed!;
+      tap();
+      tap();
+      await tester.pumpAndSettle();
+      count(1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await load();
+      await _bell(tester);
+      expect(find.byKey(const ValueKey('notice-second')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('notice-n1')));
+      await tester.pumpAndSettle();
+      count(0);
+      add('third');
+      await tester.pumpAndSettle();
+      count(1);
+      await _bell(tester);
+      expect(find.byKey(const ValueKey('notice-third')), findsOneWidget);
+      expect((await repo.notices().first).where((n) => n.read), hasLength(2));
+    },
+  );
+
+  testWidgets('Failed individual read restores the row and badge', (
+    tester,
+  ) async {
+    final notice = ClientNotice(
+      id: 'failed',
+      title: 'Try again',
+      body: '',
+      at: DateTime.now(),
+    );
+    final repo = _Notices('failed-read', [notice, notice]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          user: _testUser,
+          repository: repo,
+          onLogOut: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _bell(tester);
+    expect(find.byKey(const ValueKey('notice-failed')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('notice-failed')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not mark'), findsOneWidget);
+    expect(
+      tester
+          .widget<Badge>(find.byKey(const ValueKey('notice-badge')))
+          .isLabelVisible,
+      isTrue,
+    );
+    await _bell(tester);
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets(
     'Clear All cancels or dismisses beyond the visible list per account',
     (tester) async {
       final date = DateTime(2026, 12, 29);
@@ -93,7 +190,8 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       await _bell(tester);
-      expect(find.text('Notice 0'), findsOneWidget);
+      expect(find.text('Notice 0'), findsNothing);
+      expect(find.text('Notice 1'), findsOneWidget);
       await tester.tap(find.text('Clear All'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Clear All'));
@@ -128,7 +226,8 @@ void main() {
       await tester.pump();
       await load(_Notices('second-clear-test', existing));
       await _bell(tester);
-      expect(find.text('Notice 0'), findsOneWidget);
+      expect(find.text('Notice 0'), findsNothing);
+      expect(find.text('Notice 1'), findsOneWidget);
     },
   );
 

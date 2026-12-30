@@ -2,73 +2,31 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
-/// A per-user opt-in, separate from CSR. No audio file, network or write to Firebase.
+/// Sound is automatic after a trusted interaction. Ignore legacy preferences.
 class ClientChime {
-  ClientChime(String uid) : _key = 'clicksone.client.chime.v1.$uid' {
-    try {
-      _enabled = web.window.localStorage.getItem(_key) == 'on';
-    } on Object {
-      // Private browsing may block storage.
-    }
-  }
-
-  final String _key;
   web.AudioContext? _audio;
-  bool _enabled = false;
   bool _disposed = false;
   double _last = -1;
-  bool get enabled => _enabled;
-  bool get ready => !_disposed && _enabled && _audio?.state == 'running';
+  bool get ready => !_disposed && _audio?.state == 'running';
 
-  // Accessibility controls can consume events before Flutter's pointer router.
-  JSFunction? _gesture;
-  void onGesture(void Function(double, double) callback) {
-    stopListening();
-    final listener = ((web.Event event) {
-      if (!event.isTrusted) return;
-      final pointer = event as web.PointerEvent;
-      callback(pointer.clientX.toDouble(), pointer.clientY.toDouble());
-    }).toJS;
-    _gesture = listener;
-    web.window.addEventListener('pointerdown', listener, true.toJS);
-  }
+  static const _events = ['pointerdown', 'pointerup', 'keydown', 'click'];
+  late final JSFunction _gesture = ((web.Event event) {
+    if (!_disposed && event.isTrusted && !ready) unawaited(_unlock());
+  }).toJS;
 
-  void stopListening() {
-    final listener = _gesture;
-    if (listener == null) return;
-    web.window.removeEventListener('pointerdown', listener, true.toJS);
-    _gesture = null;
-  }
-
-  void _remember(bool value) {
-    _enabled = value;
-    try {
-      web.window.localStorage.setItem(_key, value ? 'on' : 'off');
-    } on Object {
-      // Keep the preference in memory in this tab.
+  void listen() {
+    for (final name in _events) {
+      web.window.addEventListener(name, _gesture, true.toJS);
     }
   }
 
-  Future<bool> enable() async {
-    if (_disposed) return false;
+  Future<void> _unlock() async {
     try {
       final audio = _audio ??= web.AudioContext();
-      if (audio.state != 'running') {
-        await audio.resume().toDart.timeout(const Duration(seconds: 2));
-      }
-      if (_disposed || audio != _audio || audio.state != 'running') {
-        return false;
-      }
-      _remember(true);
-      return true;
+      if (audio.state != 'running') await audio.resume().toDart;
     } on Object {
-      return false;
+      // Retry on a later interaction if the browser blocked this one.
     }
-  }
-
-  void mute() {
-    _remember(false);
-    _stop();
   }
 
   void play() {
@@ -114,7 +72,9 @@ class ClientChime {
   }
 
   void dispose() {
-    stopListening();
+    for (final name in _events) {
+      web.window.removeEventListener(name, _gesture, true.toJS);
+    }
     _disposed = true;
     _stop();
   }

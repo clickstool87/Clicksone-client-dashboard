@@ -13,7 +13,11 @@ class ChimeFeed {
     if (notices == null) return false;
     var ring = false;
     for (final n in notices.reversed) {
-      if (_seen.add(n.id) && _loaded && !n.read && !n.at.isBefore(since)) {
+      if (_seen.add(n.id) &&
+          _loaded &&
+          !n.read &&
+          !n.silent &&
+          !n.at.isBefore(since)) {
         ring = true;
       }
     }
