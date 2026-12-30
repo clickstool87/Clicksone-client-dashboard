@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../core/theme/app_colors.dart';
 import '../data/client_models.dart';
+import 'chime_button.dart';
 import 'client_widgets.dart';
 
 /// The bar at the top: the ClicksOne logo on the left, Dashboard, Services and
@@ -20,6 +21,7 @@ class ClientHeader extends StatelessWidget {
     required this.onClearNotices,
     required this.onLogOut,
     this.onToggleTheme,
+    this.noticesLoaded = true,
     super.key,
   });
 
@@ -32,14 +34,23 @@ class ClientHeader extends StatelessWidget {
   final VoidCallback onClearNotices;
   final VoidCallback onLogOut;
   final VoidCallback? onToggleTheme;
+  final bool noticesLoaded;
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 1060;
+    final compact = width < 1190;
+    final narrow = width < 410;
+    final logoWidth = width < 350 ? 112.0 : 141.0;
     return Container(
       height: 68,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 28),
+      padding: EdgeInsets.symmetric(
+        horizontal: narrow
+            ? 4
+            : compact
+            ? 12
+            : 28,
+      ),
       decoration: BoxDecoration(
         color: context.colors.surface,
         border: Border(bottom: BorderSide(color: context.colors.border)),
@@ -50,14 +61,20 @@ class ClientHeader extends StatelessWidget {
           Image.asset(
             'assets/brand/clicksone-wordmark.png',
             key: const ValueKey('header-logo'),
-            width: width < 350 ? 112 : 141,
+            width: logoWidth,
             height: 36,
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
             semanticLabel: 'ClicksOne',
-            errorBuilder: (_, _, _) => SizedBox(width: width < 350 ? 112 : 141),
+            errorBuilder: (_, _, _) => SizedBox(width: logoWidth),
           ),
-          SizedBox(width: compact ? 8 : 36),
+          SizedBox(
+            width: narrow
+                ? 0
+                : compact
+                ? 8
+                : 36,
+          ),
           Expanded(
             child: compact
                 ? Align(
@@ -110,8 +127,8 @@ class ClientHeader extends StatelessWidget {
                   ),
           ),
           if (onToggleTheme case final toggle?)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
+            SizedBox(
+              width: narrow ? 40 : 48,
               child: IconButton(
                 key: const ValueKey('client-theme-toggle'),
                 tooltip: context.colors.isDark
@@ -142,8 +159,20 @@ class ClientHeader extends StatelessWidget {
                 ),
               ),
             ),
-          _Bell(notices: notices, onOpen: onNotice, onClear: onClearNotices),
-          const SizedBox(width: 8),
+          ChimeButton(
+            key: ValueKey(user.uid),
+            uid: user.uid,
+            notices: noticesLoaded ? notices : null,
+          ),
+          SizedBox(
+            width: narrow ? 40 : 48,
+            child: _Bell(
+              notices: notices,
+              onOpen: onNotice,
+              onClear: onClearNotices,
+            ),
+          ),
+          SizedBox(width: narrow ? 0 : 8),
           PopupMenuButton<String>(
             key: const ValueKey('client-menu'),
             tooltip: user.email,

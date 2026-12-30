@@ -40,6 +40,7 @@ class _HomePageState extends State<HomePage> {
   List<ClientChat> _chats = const [];
   List<ChatOffer> _offers = const [];
   List<ClientNotice> _notices = const [];
+  bool _noticesLoaded = false;
   final _dismissals = const NoticeDismissals();
   DateTime? _noticesClearedThrough;
 
@@ -102,7 +103,10 @@ class _HomePageState extends State<HomePage> {
       )
       ..add(
         repository.notices().listen(
-          (notices) => setState(() => _notices = notices),
+          (notices) => setState(() {
+            _notices = notices;
+            _noticesLoaded = true;
+          }),
           onError: quiet,
         ),
       )
@@ -289,6 +293,7 @@ class _HomePageState extends State<HomePage> {
             user: widget.user,
             services: _services,
             notices: _visibleNotices,
+            noticesLoaded: _noticesLoaded,
             onClearNotices: _clearNotices,
             onService: _showService,
             onLink: (link) => openLink(link.url),
