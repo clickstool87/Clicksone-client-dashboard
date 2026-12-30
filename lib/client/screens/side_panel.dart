@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
 import '../../core/theme/app_colors.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -43,9 +44,7 @@ class SidePanel extends StatelessWidget {
     final completed = orders
         .where((o) => o.status == OrderStatus.completed)
         .length;
-    final spent = orders
-        .where((o) => o.status != OrderStatus.cancelled && !o.awaitsPayment)
-        .fold<int>(0, (sum, o) => sum + o.price);
+    final spent = investedTotals(orders);
     final delivered = orders
         .where((o) => o.status == OrderStatus.delivered)
         .length;
@@ -179,7 +178,7 @@ class SidePanel extends StatelessWidget {
                       accent: context.colors.isDark
                           ? const Color(0xFFFFA1D7)
                           : const Color(0xFFC0006B),
-                      value: '\$$spent',
+                      value: spent,
                     ),
                   ),
                 ],
@@ -426,7 +425,10 @@ class _Stat extends StatelessWidget {
         const SizedBox(height: 5),
         Text(
           value,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          style: TextStyle(
+            fontSize: value.length > 8 ? 16 : 22,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ],
     ),

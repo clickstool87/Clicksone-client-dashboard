@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/icons/app_icons.dart';
+import '../../payments/money.dart';
+
+String? _text(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value.trim() : null;
 
 /// Where an order is. Stored in Firestore as [value].
 enum OrderStatus {
@@ -54,6 +58,24 @@ class ServiceOrder {
     this.conversationId,
     this.isDemo = false,
     this.paymentStatus,
+    this.currency = 'USD',
+    this.paymentReviewRequired = false,
+    this.invalidDeadline = false,
+    this.paymentFlowVersion,
+    this.paymentMethod,
+    this.paymentProvider,
+    this.paymentTransactionId,
+    this.paymentConfirmedBy,
+    this.paymentStore,
+    this.paymentProductId,
+    this.refundedAt,
+    this.firstReminderDueAt,
+    this.finalReminderDueAt,
+    this.firstReminderAt,
+    this.finalReminderAt,
+    this.cancelledAt,
+    this.cancellationReason,
+    this.cancelledBy,
     this.offerId,
     this.revisions,
     this.paidAt,
@@ -78,7 +100,7 @@ class ServiceOrder {
         packageId: data['packageId'] as String? ?? '',
         packageName: data['packageName'] as String? ?? '',
         packageDetails: data['packageDetails'] as String? ?? '',
-        price: (data['price'] as num?)?.toInt() ?? 0,
+        price: data['price'] is int ? data['price'] as int : 0,
         deliveryTime: data['deliveryTime'] as String? ?? '',
         requirements: data['requirements'] as String? ?? '',
         status: OrderStatus.fromValue(data['status'] as String?),
@@ -86,7 +108,36 @@ class ServiceOrder {
         conversationId: (data['conversationId'] as String?)?.isNotEmpty == true
             ? data['conversationId'] as String
             : null,
-        paymentStatus: data['paymentStatus'] as String?,
+        paymentStatus: _text(data['paymentStatus']),
+        currency:
+            _text(data['currency'])?.toUpperCase() ??
+            (data['offerId'] == null && data['currency'] == null ? 'USD' : ''),
+        paymentReviewRequired:
+            data['paymentReviewRequired'] != null &&
+            data['paymentReviewRequired'] != false,
+        invalidDeadline:
+            data['paymentDueAt'] != null &&
+            dateFrom(data['paymentDueAt']) == null,
+        paymentFlowVersion: switch (data['paymentFlowVersion']) {
+          null => null,
+          final int version => version,
+          _ => -1,
+        },
+
+        paymentMethod: _text(data['paymentMethod']),
+        paymentProvider: _text(data['paymentProvider']),
+        paymentTransactionId: _text(data['paymentTransactionId']),
+        paymentConfirmedBy: _text(data['paymentConfirmedBy']),
+        paymentStore: _text(data['paymentStore']),
+        paymentProductId: _text(data['paymentProductId']),
+        refundedAt: dateFrom(data['refundedAt']),
+        firstReminderDueAt: dateFrom(data['firstReminderDueAt']),
+        finalReminderDueAt: dateFrom(data['finalReminderDueAt']),
+        firstReminderAt: dateFrom(data['firstReminderAt']),
+        finalReminderAt: dateFrom(data['finalReminderAt']),
+        cancelledAt: dateFrom(data['cancelledAt']),
+        cancellationReason: _text(data['cancellationReason']),
+        cancelledBy: _text(data['cancelledBy']),
         offerId: data['offerId'] as String?,
         revisions: (data['revisions'] as num?)?.toInt(),
         paidAt: dateFrom(data['paidAt']),
@@ -120,9 +171,26 @@ class ServiceOrder {
   /// Kept on this phone only (Firebase sign-in is not on yet).
   final bool isDemo;
 
-  /// In-app purchase: `paid` once the store confirmed it (the team may set
-  /// `refunded`); `verifying` on orders from older app builds. Null when no
-  /// payment was made.
+  final String currency;
+  final bool paymentReviewRequired;
+  final bool invalidDeadline;
+  final int? paymentFlowVersion;
+  final String? paymentMethod;
+  final String? paymentProvider;
+  final String? paymentTransactionId;
+  final String? paymentConfirmedBy;
+  final String? paymentStore;
+  final String? paymentProductId;
+  final DateTime? refundedAt;
+  final DateTime? firstReminderDueAt;
+  final DateTime? finalReminderDueAt;
+  final DateTime? firstReminderAt;
+  final DateTime? finalReminderAt;
+  final DateTime? cancelledAt;
+  final String? cancellationReason;
+  final String? cancelledBy;
+
+  /// Financial state is independent of work status.
   final String? paymentStatus;
 
   /// The custom offer this order was made from, if any.
@@ -152,7 +220,7 @@ class ServiceOrder {
   /// When the team last reminded the client to pay.
   final DateTime? lastReminderAt;
 
-  /// A payment deadline, if one is ever set. Nothing sets one yet.
+  /// Server-assigned payment deadline, independent of delivery.
   final DateTime? paymentDueAt;
 
   /// False from the client accepting a delivery until the team has seen it.
@@ -171,7 +239,11 @@ class ServiceOrder {
       revisionsAllowed > revisionsUsed ? revisionsAllowed - revisionsUsed : 0;
 
   /// Delivered and waiting for the client to accept it or ask for changes.
-  bool get canReview => isCustom && isPaid && status == OrderStatus.delivered;
+  bool get canReview =>
+      isCustom &&
+      isPaid &&
+      !paymentReviewRequired &&
+      status == OrderStatus.delivered;
 
   bool get canRequestRevision => canReview && revisionsLeft > 0;
 
@@ -194,13 +266,19 @@ class ServiceOrder {
   List<OrderStatus> get steps =>
       offerId == null ? OrderStatus.steps : OrderStatus.offerSteps;
 
-  String get formattedPrice => '\$$price';
+  String get formattedPrice => formatMoney(price, currency);
 
   /// Short number shown to the customer, e.g. "#A1B2C3".
   String get number =>
       '#${(id.length > 6 ? id.substring(id.length - 6) : id).toUpperCase()}';
 
-  bool get canCancel => status == OrderStatus.pending || awaitsPayment;
+  bool get canCancel =>
+      (status == OrderStatus.pending || awaitsPayment) &&
+      !paymentReviewRequired &&
+      paymentStatus != 'processing' &&
+      paymentStatus != 'verifying' &&
+      !isPaid &&
+      paymentStatus != 'refunded';
 
   ServiceOrder copyWith({
     OrderStatus? status,
@@ -229,6 +307,24 @@ class ServiceOrder {
     conversationId: conversationId ?? this.conversationId,
     isDemo: isDemo,
     paymentStatus: paymentStatus ?? this.paymentStatus,
+    currency: currency,
+    paymentReviewRequired: paymentReviewRequired,
+    invalidDeadline: invalidDeadline,
+    paymentFlowVersion: paymentFlowVersion,
+    paymentMethod: paymentMethod,
+    paymentProvider: paymentProvider,
+    paymentTransactionId: paymentTransactionId,
+    paymentConfirmedBy: paymentConfirmedBy,
+    paymentStore: paymentStore,
+    paymentProductId: paymentProductId,
+    refundedAt: refundedAt,
+    firstReminderDueAt: firstReminderDueAt,
+    finalReminderDueAt: finalReminderDueAt,
+    firstReminderAt: firstReminderAt,
+    finalReminderAt: finalReminderAt,
+    cancelledAt: cancelledAt,
+    cancellationReason: cancellationReason,
+    cancelledBy: cancelledBy,
     offerId: offerId,
     revisions: revisions,
     paidAt: paidAt ?? this.paidAt,

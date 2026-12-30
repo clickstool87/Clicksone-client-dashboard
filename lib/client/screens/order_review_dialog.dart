@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../features/orders/data/order_reviews.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
+import 'payment_status.dart';
 
 /// Opens the progress of a custom offer's order: review a delivery, or see
 /// what was delivered and asked for.
@@ -192,6 +194,18 @@ class _OrderReviewDialogState extends State<OrderReviewDialog> {
     const SizedBox(height: 14),
     _Line('Order', order.number),
     _Line('Price', order.formattedPrice),
+    PaymentClock(
+      order: order,
+      builder: (now, state) =>
+          Align(alignment: Alignment.centerLeft, child: PaymentBadge(state)),
+    ),
+    if (order.paymentTransactionId case final ref?)
+      _Line('Transaction ID', ref),
+    if (order.refundedAt case final at?) _Line('Refunded', formatOrderDate(at)),
+    if (order.status == OrderStatus.cancelled && order.reasonLabel.isNotEmpty)
+      _Line('Reason', order.reasonLabel),
+    if (order.cancelledAt case final at?)
+      _Line('Cancelled on', formatOrderDate(at)),
     if (order.paidAt case final at?) _Line('Paid', formatOrderDate(at)),
     if (order.deliveredAt case final at?)
       _Line('Delivered', formatOrderDate(at)),

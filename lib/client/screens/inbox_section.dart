@@ -10,6 +10,7 @@ import '../../features/messages/data/chat_attachments.dart';
 import '../../features/messages/widgets/chat_attachment_widgets.dart';
 import '../../features/messages/widgets/message_reactions.dart';
 import '../../features/messages/widgets/offer_card.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
 import 'chat_backdrop.dart';
@@ -19,6 +20,7 @@ import 'emoji_picker.dart';
 import 'order_details.dart';
 import 'order_review_dialog.dart';
 import 'payment_dialog.dart';
+import 'payment_status.dart';
 
 /// The inbox: the client's chat with the ClicksOne Team, with photos and
 /// files, emoji, reactions and the team's custom offers.
@@ -368,6 +370,7 @@ class _InboxSectionState extends State<InboxSection> {
         orderId: offer.id,
         repository: widget.repository,
         initial: order,
+        offer: offer,
       );
     } on Exception {
       _say('Could not open the payment. Please try again.');
@@ -692,11 +695,39 @@ class _InboxSectionState extends State<InboxSection> {
                             busy: _answering.contains(offer.id),
                             doneActions: [
                               if (_awaitsPayment(offer))
-                                FilledButton(
-                                  key: ValueKey('pay-${offer.id}'),
-                                  onPressed: () => _pay(offer),
-                                  child: Text('Pay ${offer.priceLabel}'),
-                                ),
+                                if (widget.orders?[offer.id]
+                                    case final current?)
+                                  PaymentClock(
+                                    order: current,
+                                    builder: (now, state) {
+                                      final eligible =
+                                          current.canCheckout(now) ||
+                                          current.canRequestDetails(now);
+                                      return FilledButton(
+                                        key: ValueKey(
+                                          eligible
+                                              ? 'pay-${offer.id}'
+                                              : 'summary-${offer.id}',
+                                        ),
+                                        onPressed: _answering.contains(offer.id)
+                                            ? null
+                                            : () => _pay(offer),
+                                        child: Text(
+                                          eligible
+                                              ? 'Pay ${current.formattedPrice}'
+                                              : 'Payment summary',
+                                        ),
+                                      );
+                                    },
+                                  )
+                                else
+                                  FilledButton(
+                                    key: ValueKey('pay-${offer.id}'),
+                                    onPressed: _answering.contains(offer.id)
+                                        ? null
+                                        : () => _pay(offer),
+                                    child: Text('Pay ${offer.priceLabel}'),
+                                  ),
                               if (widget.orders?[offer.id] case final order?
                                   when order.canReview)
                                 FilledButton(
@@ -715,6 +746,7 @@ class _InboxSectionState extends State<InboxSection> {
                                     context,
                                     offer,
                                     order: widget.orders?[offer.id],
+                                    repository: widget.repository,
                                   ),
                                   icon: const Icon(
                                     Icons.receipt_long_outlined,

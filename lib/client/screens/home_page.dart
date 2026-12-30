@@ -185,16 +185,33 @@ class _HomePageState extends State<HomePage> {
     if (!notice.read) {
       unawaited(widget.repository.markNoticeRead(notice).catchError((_) {}));
     }
+    // Payment milestones always resolve the current user's live order,
+    // even if a reminder is stale or the initial list hasn't arrived yet.
+    final title = notice.title.trim().toLowerCase();
+    if (notice.orderId.isNotEmpty &&
+        (title.contains('payment') ||
+            title.contains('refund') ||
+            title == 'final warning' ||
+            title == 'order expired' ||
+            title == 'order cancelled' ||
+            notice.type.startsWith('payment') ||
+            notice.type.startsWith('refund'))) {
+      await showOrderPayment(
+        context,
+        orderId: notice.orderId,
+        repository: widget.repository,
+        offer: _offers.where((o) => o.id == notice.orderId).firstOrNull,
+      );
+      return;
+    }
     if (notice.conversationId.isNotEmpty) {
       _openInbox(chat: notice.conversationId);
     }
-    // A delivery to review or a payment to make opens straight away.
+    // Deliveries still open the existing review flow.
     final order = _orders.where((o) => o.id == notice.orderId).firstOrNull;
     if (order == null) return;
     if (order.canReview && notice.title == 'Order delivered') {
       await _review(order);
-    } else if (order.awaitsPayment && notice.title == 'Payment reminder') {
-      await _pay(order);
     }
   }
 
@@ -206,6 +223,7 @@ class _HomePageState extends State<HomePage> {
     orderId: order.id,
     repository: widget.repository,
     initial: order,
+    offer: _offers.where((o) => o.id == order.offerId).firstOrNull,
   );
 
   void _askAboutOrder(ServiceOrder order) {

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../messages/models/chat_offer.dart';
+import '../../payments/payment_policy.dart';
 import '../models/service_order.dart';
 
 /// The client's side of orders made from custom offers, in Firestore. The
@@ -48,13 +49,27 @@ class OfferOrders {
     await _order(offer.id).set(_data(offer));
   }
 
-  /// Tells the team the client wants to pay. Only the team can mark an order
-  /// as paid (see firestore.rules).
-  Future<void> requestPayment(String orderId) => _order(orderId).update({
-    'paymentStatus': 'requested',
-    'paymentRequestedAt': FieldValue.serverTimestamp(),
-    'updatedAt': FieldValue.serverTimestamp(),
-  });
+  /// Recheck enrollment on the server to avoid racing a gateway rollout.
+  /// Only the three existing legacy fields can be changed here.
+  Future<void> requestPayment(ServiceOrder expected) =>
+      db.runTransaction<void>((tx) async {
+        final ref = _order(expected.id);
+        final data = (await tx.get(ref)).data();
+        if (data == null || data['userId'] != uid) {
+          throw StateError('Order unavailable');
+        }
+        final order = ServiceOrder.fromMap(ref.id, data);
+        if (!order.canRequestDetails(DateTime.now()) ||
+            order.price != expected.price ||
+            order.currency != expected.currency) {
+          throw StateError('Payment details changed');
+        }
+        tx.update(ref, {
+          'paymentStatus': 'requested',
+          'paymentRequestedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
 
   DocumentReference<Map<String, dynamic>> _order(String id) =>
       db.collection('orders').doc(id);

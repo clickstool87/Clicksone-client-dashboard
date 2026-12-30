@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
+import 'payment_status.dart';
 
 /// Which orders "My orders" shows.
 enum OrderFilter {
@@ -69,7 +71,8 @@ class _OrdersSectionState extends State<OrdersSection> {
       for (final order in widget.orders)
         if (_filter.shows(order)) order,
     ];
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 840 && (width < 1100 || width >= 1230);
     final active = widget.orders.where(OrderFilter.active.shows).length;
     final summary = !widget.loaded
         ? 'Loading your orders...'
@@ -342,6 +345,8 @@ class _OrderRow extends StatelessWidget {
                         fontSize: 12,
                       ),
                     ),
+                    if (order.isCustom || order.paymentStatus != null)
+                      _PaymentLink(order: order, onOpen: onPay),
                   ],
                 ),
               ),
@@ -358,7 +363,7 @@ class _OrderRow extends StatelessWidget {
         Expanded(flex: 3, child: _Due(order: order)),
         Expanded(
           flex: 2,
-          child: order.awaitsPayment
+          child: order.awaitsPayment && order.isCustom
               ? Align(
                   alignment: Alignment.centerLeft,
                   child: _PayButton(order: order, onPay: onPay),
@@ -439,7 +444,9 @@ class _OrderCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   StatusChip(order.status),
-                  if (order.awaitsPayment)
+                  if (order.isCustom || order.paymentStatus != null)
+                    _PaymentLink(order: order, onOpen: onPay),
+                  if (order.awaitsPayment && order.isCustom)
                     _PayButton(order: order, onPay: onPay)
                   else if (order.isCustom)
                     _ReviewButton(order: order, onReview: onReview)
@@ -467,24 +474,59 @@ class _OrderCard extends StatelessWidget {
   );
 }
 
+class _PaymentLink extends StatelessWidget {
+  const _PaymentLink({required this.order, required this.onOpen});
+  final ServiceOrder order;
+  final VoidCallback onOpen;
+  @override
+  Widget build(BuildContext context) => PaymentClock(
+    order: order,
+    builder: (now, state) => TextButton(
+      key: ValueKey('payment-details-${order.id}'),
+      onPressed: onOpen,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 38),
+        alignment: Alignment.centerLeft,
+      ),
+      child: Semantics(
+        label: 'Open payment summary for ${order.number}',
+        child: PaymentBadge(state),
+      ),
+    ),
+  );
+}
+
 class _PayButton extends StatelessWidget {
   const _PayButton({required this.order, required this.onPay});
-
   final ServiceOrder order;
   final VoidCallback onPay;
 
   @override
-  Widget build(BuildContext context) => FilledButton(
-    key: ValueKey('pay-order-${order.id}'),
-    onPressed: onPay,
-    style: FilledButton.styleFrom(
-      minimumSize: const Size(0, 34),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-    ),
-    child: Text(
-      'Pay ${order.formattedPrice}',
-      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-    ),
+  Widget build(BuildContext context) => PaymentClock(
+    order: order,
+    builder: (now, state) {
+      final canPay = order.canRequestDetails(now) || order.canCheckout(now);
+      if (!canPay) {
+        return Text(
+          order.formattedPrice,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        );
+      }
+      return FilledButton(
+        key: ValueKey('pay-order-${order.id}'),
+        onPressed: onPay,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        child: Text(
+          'Pay ${order.formattedPrice}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        ),
+      );
+    },
   );
 }
 
@@ -530,7 +572,25 @@ class _Due extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final due = dueDate(order);
+    if (order.awaitsPayment && order.paymentDueAt != null) {
+      return PaymentClock(
+        order: order,
+        builder: (now, state) {
+          final due = order.paymentDueAt!;
+          final active =
+              state == PaymentState.unpaid || state == PaymentState.failed;
+          return Text(
+            active ? timeRemaining(due.difference(now)) : _day(due),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: paymentColor(context, state),
+            ),
+          );
+        },
+      );
+    }
+    final due = order.status == OrderStatus.cancelled ? null : dueDate(order);
     if (due == null) {
       return Text('—', style: TextStyle(color: context.colors.mutedText));
     }

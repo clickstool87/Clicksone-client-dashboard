@@ -400,7 +400,7 @@ class FirestoreClientRepository implements ClientRepository {
 
   @override
   Future<void> requestPayment(ServiceOrder order) =>
-      _offerOrders.requestPayment(order.id);
+      _offerOrders.requestPayment(order);
 
   @override
   Future<void> requestRevision(ServiceOrder order, String description) async =>

@@ -1,288 +1,565 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme.dart';
 import '../../core/theme/app_colors.dart';
 import '../../features/payments/order_payments.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
+import 'client_widgets.dart';
+import 'order_review_dialog.dart';
+import 'payment_status.dart';
 
-/// Opens the payment of an order made from a custom offer.
 Future<void> showOrderPayment(
   BuildContext context, {
   required String orderId,
   required ClientRepository repository,
   ServiceOrder? initial,
+  ChatOffer? offer,
   OrderPayments? payments,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => PaymentDialog(
-    orderId: orderId,
-    repository: repository,
-    initial: initial,
-    payments: payments,
-  ),
-);
+}) async {
+  final selected = await showDialog<ServiceOrder>(
+    context: context,
+    builder: (_) => PaymentDialog(
+      orderId: orderId,
+      repository: repository,
+      initial: initial,
+      payments: payments,
+      offer: offer,
+    ),
+  );
+  if (selected != null && context.mounted) {
+    await showOrderReview(context, order: selected, repository: repository);
+  }
+}
 
-/// The payment of one order: what it costs, then how it went. It follows the
-/// order live, so it shows "Payment confirmed" as soon as it is paid.
+/// Outcomes from a provider affect feedback only. Financial status always
+/// comes from the signed-in customer's order stream, never the browser URL.
 class PaymentDialog extends StatefulWidget {
   const PaymentDialog({
     required this.orderId,
     required this.repository,
     this.initial,
     this.payments,
+    this.offer,
     super.key,
   });
-
   final String orderId;
   final ClientRepository repository;
   final ServiceOrder? initial;
-
-  /// Null until a card gateway is connected: the team is asked instead.
   final OrderPayments? payments;
+  final ChatOffer? offer;
 
   @override
   State<PaymentDialog> createState() => _PaymentDialogState();
 }
 
 class _PaymentDialogState extends State<PaymentDialog> {
-  late final OrderPayments _payments =
-      widget.payments ?? AskTeamPayments(widget.repository.requestPayment);
-  late final Stream<ServiceOrder?> _order = widget.repository.orders().map(
-    (orders) => orders.where((o) => o.id == widget.orderId).firstOrNull,
-  );
+  late final _legacy = AskTeamPayments(widget.repository.requestPayment);
+  ServiceOrder? _current;
+  late final _order = widget.repository.orders().map((orders) {
+    final current = orders.where((o) => o.id == widget.orderId).firstOrNull;
+    if (_current?.paymentStatus != current?.paymentStatus) {
+      _outcome = null;
+      _interrupted = false;
+    }
+    _current = current;
+    return current;
+  });
   PaymentOutcome? _outcome;
   bool _busy = false;
+  bool _interrupted = false;
+
+  OrderPayments? _provider(ServiceOrder order, DateTime now) {
+    if (order.canRequestDetails(now)) return _legacy;
+    if (order.canCheckout(now) && widget.payments?.takesCards == true) {
+      return widget.payments;
+    }
+    return null;
+  }
 
   Future<void> _pay(ServiceOrder order) async {
-    setState(() => _busy = true);
-    PaymentOutcome outcome;
-    try {
-      outcome = await _payments.pay(order);
-    } on Exception {
-      outcome = PaymentOutcome.failed;
+    if (!identical(order, _current) ||
+        _busy ||
+        _outcome == PaymentOutcome.processing ||
+        _outcome == PaymentOutcome.requested) {
+      return;
     }
-    if (!mounted) return;
+    final provider = _provider(order, DateTime.now());
+    if (provider == null) return;
     setState(() {
-      _busy = false;
-      _outcome = outcome;
+      _busy = true;
+      _outcome = null;
+      _interrupted = false;
     });
+    try {
+      final result = await provider.pay(order);
+      if (mounted && _current?.paymentStatus == order.paymentStatus) {
+        setState(() => _outcome = result);
+      }
+    } on Object {
+      // Lost contact may mean an open bank attempt. Do not assume failure.
+      if (mounted && _current?.paymentStatus == order.paymentStatus) {
+        setState(() {
+          _interrupted = true;
+          _outcome = provider.takesCards
+              ? PaymentOutcome.processing
+              : PaymentOutcome.failed;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Dialog(
     key: const ValueKey('payment-dialog'),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+    backgroundColor: context.colors.surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 440),
-      child: StreamBuilder<ServiceOrder?>(
-        stream: _order,
-        initialData: widget.initial,
-        builder: (context, snapshot) {
-          final order = snapshot.data;
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: order != null
-                ? _content(order)
-                : snapshot.connectionState == ConnectionState.waiting
-                ? const SizedBox(
-                    height: 160,
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                : const _Result(
-                    icon: Icons.search_off,
-                    title: 'Order not found',
-                    body: 'Please close this and try again.',
+      constraints: const BoxConstraints(maxWidth: 488, maxHeight: 800),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(
+            height: 5,
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: brandGradient),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.receipt_long_rounded,
+                  color: context.colors.accentText,
+                  size: 22,
+                ),
+                const SizedBox(width: 9),
+                const Expanded(
+                  child: Text(
+                    'Payment summary',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
                   ),
-          );
-        },
+                ),
+                IconButton(
+                  tooltip: 'Close summary',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: StreamBuilder<ServiceOrder?>(
+              stream: _order,
+              builder: (context, snapshot) {
+                final o = snapshot.data;
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const SizedBox(
+                    height: 140,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snapshot.hasError || o == null) {
+                  return Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      snapshot.hasError
+                          ? 'We couldn’t refresh this order. Please reopen it when connected.'
+                          : 'Order not found',
+                    ),
+                  );
+                }
+                return PaymentClock(
+                  order: o,
+                  builder: (now, state) => _content(o, now, state),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     ),
   );
 
-  Widget _content(ServiceOrder order) {
-    if (order.isPaid) {
-      return _Result(
-        key: const ValueKey('payment-confirmed'),
-        icon: Icons.check_circle,
-        color: OrderStatus.completed.color,
-        title: 'Payment confirmed',
-        body:
-            'We received ${order.formattedPrice} for ${order.serviceTitle}. '
-            'Your order is now ${order.status.label.toLowerCase()}.',
-      );
+  Widget _content(ServiceOrder o, DateTime now, PaymentState state) {
+    final c = context.colors;
+    final open = state == PaymentState.unpaid || state == PaymentState.failed;
+    final waiting = _busy || _outcome == PaymentOutcome.processing;
+    final legacy = o.canRequestDetails(now);
+    final provider = _provider(o, now);
+    if ((open || (state == PaymentState.expired && o.awaitsPayment)) &&
+        waiting &&
+        !legacy) {
+      state = PaymentState.processing;
     }
-    if (!order.awaitsPayment) {
-      return _Result(
-        key: const ValueKey('payment-closed'),
-        icon: order.status.icon,
-        title: 'Nothing to pay',
-        body: 'This order is ${order.status.label.toLowerCase()}.',
-      );
+    if (open && _outcome == PaymentOutcome.requested) {
+      state = PaymentState.requested;
     }
-    if (_outcome == PaymentOutcome.processing) {
-      return const _Result(
-        key: ValueKey('payment-processing'),
-        icon: Icons.hourglass_top,
-        title: 'Confirming your payment',
-        body: 'This can take a moment. You can close this window.',
-      );
-    }
-    if (order.paymentRequested && !_payments.takesCards) {
-      return const _Result(
-        key: ValueKey('payment-requested'),
-        icon: Icons.forum_outlined,
-        title: 'Payment details requested',
-        body:
-            'Nothing has been charged. The ClicksOne Team will send you the '
-            'payment details in your inbox and start once your payment '
-            'arrives.',
-      );
-    }
-    final cards = _payments.takesCards;
-    final notice = switch (_outcome) {
-      PaymentOutcome.failed =>
-        cards
-            ? 'The payment did not go through. Please try again.'
-            : 'Could not reach the ClicksOne Team. Please try again.',
-      PaymentOutcome.cancelled =>
-        'Payment cancelled. Nothing was charged; your order is still waiting.',
-      _ => null,
-    };
+    final payable =
+        (state == PaymentState.unpaid || state == PaymentState.failed) &&
+        (legacy || o.canCheckout(now));
+    final offer = widget.offer;
+    final description = offer?.id == o.offerId
+        ? offer?.description.trim()
+        : null;
+    final paid = state == PaymentState.paid;
+    final refund = state == PaymentState.refunded;
+    final isCancelled = o.status == OrderStatus.cancelled;
+    final retry =
+        state == PaymentState.failed || _outcome == PaymentOutcome.failed;
     return Column(
-      key: const ValueKey('payment-summary'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Payment',
-          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 14),
-        _Line('Order', order.number),
-        _Line('Service', order.serviceTitle),
-        if (order.packageDetails.isNotEmpty)
-          _Line('Includes', order.packageDetails),
-        _Line('Delivery', '${order.deliveryTime} after payment'),
-        if (order.lastReminderAt case final at?)
-          _Line('Payment reminder', formatOrderDate(at)),
-        Divider(height: 22, color: context.colors.border),
-        _Line('Total', order.formattedPrice, strong: true),
-        const SizedBox(height: 14),
-        if (notice != null) ...[
-          Text(
-            notice,
-            key: const ValueKey('payment-notice'),
-            style: TextStyle(color: context.colors.danger, height: 1.4),
-          ),
-          const SizedBox(height: 14),
-        ],
-        if (!cards) ...[
-          Text(
-            'Card payment is not available yet. The ClicksOne Team will send you '
-            'the payment details in your inbox. Nothing is charged now.',
-            key: ValueKey('payment-by-team'),
-            style: TextStyle(
-              color: context.colors.mutedText,
-              fontSize: 13,
-              height: 1.4,
+        Flexible(
+          child: SingleChildScrollView(
+            key: const ValueKey('payment-summary'),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: c.surfaceMuted,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          ServiceThumb(
+                            serviceId: o.serviceId,
+                            label: o.serviceTitle,
+                            size: 46,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  o.serviceTitle,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (o.packageName.isNotEmpty)
+                                  Text(
+                                    o.packageName,
+                                    style: TextStyle(
+                                      color: c.mutedText,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      Divider(color: c.border, height: 24),
+                      Text(
+                        refund
+                            ? 'Refund amount'
+                            : paid
+                            ? 'Confirmed amount'
+                            : 'Order amount',
+                        style: TextStyle(color: c.mutedText, fontSize: 12),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: 6,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            o.price > 0 ? o.formattedPrice : 'Unavailable',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 24,
+                            ),
+                          ),
+                          PaymentBadge(state),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (state != PaymentState.unpaid) ...[
+                  _Notice(
+                    state,
+                    interrupted: _interrupted,
+                    cancelled: isCancelled,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (o.paymentDueAt != null && !paid && !refund) ...[
+                  PaymentDeadline(o, now),
+                  const SizedBox(height: 10),
+                ],
+                _Line('Order ID', o.id),
+                _Line('Order status', o.status.label),
+                if (o.paymentMethodLabel.isNotEmpty)
+                  _Line('Method', o.paymentMethodLabel),
+                if (o.paymentProvider case final provider?)
+                  _Line('Provider', provider),
+                if (o.paymentTransactionId case final ref?)
+                  _Line('Transaction ID', ref),
+                if (o.paidAt case final at?)
+                  _Line('Paid on', formatOrderDate(at.toLocal())),
+                if (o.refundedAt case final at?)
+                  _Line('Refunded on', formatOrderDate(at.toLocal())),
+                if (o.paymentRequestedAt case final at?)
+                  _Line('Requested on', formatOrderDate(at.toLocal())),
+                if (o.lastReminderAt case final at?)
+                  _Line('Last reminder', formatOrderDate(at.toLocal())),
+                if (isCancelled && o.reasonLabel.isNotEmpty)
+                  _Line('Reason', o.reasonLabel),
+                if (o.cancelledAt case final at?)
+                  _Line('Cancelled on', formatOrderDate(at.toLocal())),
+                if (o.isCustom) ...[
+                  Divider(height: 22, color: c.border),
+                  const Text(
+                    'Original offer',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  if (description != null && description.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text(description),
+                    ),
+                  if (o.packageDetails.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        o.packageDetails,
+                        style: TextStyle(color: c.mutedText, height: 1.35),
+                      ),
+                    ),
+                  if (o.deliveryTime.isNotEmpty)
+                    _Line('Delivery', '${o.deliveryTime} after payment'),
+                ],
+                if (payable && _outcome == PaymentOutcome.cancelled)
+                  const Text(
+                    'Payment cancelled. Your order is still awaiting payment.',
+                    key: ValueKey('payment-notice'),
+                  ),
+                if (payable && _outcome == PaymentOutcome.failed)
+                  Text(
+                    legacy
+                        ? 'Could not send the request. Check your connection and try again.'
+                        : 'The payment did not go through. Please try again.',
+                    key: const ValueKey('payment-notice'),
+                    style: TextStyle(color: c.danger),
+                  ),
+                if (payable && legacy)
+                  Text(
+                    'The ClicksOne Team will send payment details in your inbox. No charge is made here.',
+                    key: const ValueKey('payment-by-team'),
+                    style: TextStyle(
+                      color: c.mutedText,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  )
+                else if (open &&
+                    state != PaymentState.processing &&
+                    state != PaymentState.requested &&
+                    provider == null &&
+                    o.awaitsPayment)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      o.hasBankFlow
+                          ? 'Online card checkout is unavailable. No card details are needed.'
+                          : 'Payment is unavailable for this order. Contact the ClicksOne Team if you need help.',
+                      key: const ValueKey('checkout-unavailable'),
+                      style: TextStyle(
+                        color: c.mutedText,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 16),
-        ],
-        FilledButton(
-          key: const ValueKey('payment-submit'),
-          onPressed: _busy ? null : () => _pay(order),
-          child: Text(
-            _busy
-                ? 'Please wait...'
-                : cards
-                ? 'Pay ${order.formattedPrice}'
-                : 'Ask for payment details',
-          ),
         ),
-        const SizedBox(height: 6),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Not now'),
+        Divider(height: 1, color: c.border),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: payable
+              ? FilledButton(
+                  key: const ValueKey('payment-submit'),
+                  onPressed: _busy || provider == null ? null : () => _pay(o),
+                  child: Text(
+                    _busy
+                        ? 'Please wait…'
+                        : legacy
+                        ? 'Ask for payment details'
+                        : retry
+                        ? 'Retry Payment'
+                        : 'Pay Now · ${o.formattedPrice}',
+                  ),
+                )
+              : FilledButton.tonal(
+                  key: const ValueKey('payment-done'),
+                  onPressed: () =>
+                      Navigator.pop(context, paid && o.isCustom ? o : null),
+                  child: Text(paid && o.isCustom ? 'View Order' : 'Close'),
+                ),
         ),
       ],
     );
   }
 }
 
+class _Notice extends StatelessWidget {
+  const _Notice(
+    this.state, {
+    required this.interrupted,
+    required this.cancelled,
+  });
+  final PaymentState state;
+  final bool interrupted;
+  final bool cancelled;
+  @override
+  Widget build(BuildContext context) {
+    final color = paymentColor(context, state);
+    final (key, icon, body) = switch (state) {
+      PaymentState.paid => (
+        'confirmed',
+        Icons.check_circle_rounded,
+        'Your payment has been confirmed.',
+      ),
+      PaymentState.refunded => (
+        'refunded',
+        Icons.currency_exchange_rounded,
+        'A full refund was issued. Your work status is shown separately below.',
+      ),
+      PaymentState.failed => (
+        'failed',
+        Icons.error_outline,
+        'Your payment did not go through. Check the details before trying again.',
+      ),
+      PaymentState.requested => (
+        'requested',
+        Icons.forum_outlined,
+        'The team will send payment details to your inbox. No further request is needed.',
+      ),
+      PaymentState.review => (
+        'review',
+        Icons.policy_outlined,
+        'The team is checking this payment. Please don’t pay again.',
+      ),
+      PaymentState.processing => (
+        'processing',
+        Icons.schedule,
+        interrupted
+            ? 'Checkout was interrupted. Please wait for confirmation before trying again.'
+            : 'Please don’t pay again. You can close this window and check back later.',
+      ),
+      PaymentState.expired => (
+        'expired',
+        Icons.timer_off_outlined,
+        cancelled
+            ? 'The order was cancelled after its deadline.'
+            : 'The payment deadline has passed. Checkout is closed.',
+      ),
+      PaymentState.cancelled => (
+        'closed',
+        Icons.cancel_outlined,
+        'This order has been cancelled.',
+      ),
+      PaymentState.unknown || PaymentState.unpaid => (
+        'unknown',
+        Icons.help_outline,
+        'Payment has not been confirmed. Please contact the ClicksOne Team.',
+      ),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: ValueKey('payment-$key'),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        padding: const EdgeInsets.all(13),
+        child: Row(
+          children: [
+            if (state == PaymentState.processing)
+              SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: color,
+                  semanticsLabel: 'Verifying payment',
+                ),
+              )
+            else
+              Icon(icon, color: color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    state == PaymentState.processing
+                        ? 'Verifying your payment'
+                        : state.label,
+                    style: TextStyle(fontWeight: FontWeight.w800, color: color),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(body, style: const TextStyle(fontSize: 13, height: 1.4)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Line extends StatelessWidget {
-  const _Line(this.label, this.value, {this.strong = false});
-
-  final String label;
-  final String value;
-  final bool strong;
-
+  const _Line(this.label, this.value);
+  final String label, value;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TextStyle(color: context.colors.mutedText)),
-        const SizedBox(width: 16),
+        Flexible(
+          flex: 2,
+          fit: FlexFit.tight,
+          child: Text(
+            label,
+            style: TextStyle(color: context.colors.mutedText, fontSize: 13),
+          ),
+        ),
+        const SizedBox(width: 10),
         Expanded(
+          flex: 3,
           child: Text(
             value,
             textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: strong ? 18 : 14,
-              fontWeight: strong ? FontWeight.w900 : FontWeight.w600,
-            ),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ),
       ],
     ),
-  );
-}
-
-class _Result extends StatelessWidget {
-  const _Result({
-    required this.icon,
-    required this.title,
-    required this.body,
-    this.color,
-    super.key,
-  });
-
-  final IconData icon;
-  final Color? color;
-  final String title;
-  final String body;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(
-        icon,
-        size: 56,
-        color: color == null
-            ? context.colors.accentText
-            : context.colors.readableStatus(color!),
-      ),
-      const SizedBox(height: 14),
-      Text(
-        title,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 8),
-      Text(
-        body,
-        textAlign: TextAlign.center,
-        style: TextStyle(color: context.colors.mutedText, height: 1.45),
-      ),
-      const SizedBox(height: 20),
-      FilledButton(
-        key: const ValueKey('payment-done'),
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Done'),
-      ),
-    ],
   );
 }

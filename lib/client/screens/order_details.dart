@@ -1,17 +1,32 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../features/payments/payment_policy.dart';
 import '../data/client_models.dart';
+import '../data/client_repository.dart';
 import 'client_widgets.dart';
+import 'payment_dialog.dart';
+import 'payment_status.dart';
 
 /// Opens the details of an order the client made by accepting an offer.
 Future<void> showOfferOrder(
   BuildContext context,
   ChatOffer offer, {
   ServiceOrder? order,
+  ClientRepository? repository,
 }) => showDialog<void>(
   context: context,
-  builder: (_) => _OfferOrder(offer: offer, order: order),
+  builder: (_) => repository == null || order == null
+      ? _OfferOrder(offer: offer, order: order)
+      : StreamBuilder<List<ServiceOrder>>(
+          stream: repository.orders(),
+          initialData: [order],
+          builder: (context, snapshot) => _OfferOrder(
+            offer: offer,
+            repository: repository,
+            order: snapshot.data?.where((o) => o.id == offer.id).firstOrNull,
+          ),
+        ),
 );
 
 /// "#A1B2C3" from an id.
@@ -22,7 +37,8 @@ String _number(String id) =>
 String _day(DateTime date) => formatOrderDate(date).split(',').first;
 
 class _OfferOrder extends StatelessWidget {
-  const _OfferOrder({required this.offer, this.order});
+  const _OfferOrder({required this.offer, this.order, this.repository});
+  final ClientRepository? repository;
 
   final ChatOffer offer;
 
@@ -33,15 +49,11 @@ class _OfferOrder extends StatelessWidget {
 
   String get _message => switch (_status) {
     OrderStatus.awaitingPayment =>
-      order?.paymentRequested == true
-          ? 'You asked for payment details. The ClicksOne Team will send them '
-                'in the chat.'
-          : 'Waiting for your payment. The ClicksOne Team starts once it is '
-                'confirmed.',
+      'Work starts once the team confirms payment.',
     OrderStatus.inProgress when order?.revisionRequested == true =>
       'The ClicksOne Team is working on your revision.',
     OrderStatus.pending ||
-    OrderStatus.inProgress => 'Paid. The ClicksOne Team is working on it.',
+    OrderStatus.inProgress => 'The ClicksOne Team is working on it.',
     OrderStatus.delivered =>
       order?.canReview == true
           ? 'Your order has been delivered. Use "Review delivery" to accept '
@@ -139,6 +151,48 @@ class _OfferOrder extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  if (order case final current?) ...[
+                    PaymentClock(
+                      order: current,
+                      builder: (now, state) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              PaymentBadge(state),
+                              if (repository != null)
+                                TextButton.icon(
+                                  onPressed: () => showOrderPayment(
+                                    context,
+                                    orderId: current.id,
+                                    repository: repository!,
+                                    offer: offer,
+                                    initial: current,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Payment summary'),
+                                ),
+                            ],
+                          ),
+                          if (current.paymentDueAt != null &&
+                              current.awaitsPayment)
+                            PaymentDeadline(current, now),
+                          if (current.status == OrderStatus.cancelled) ...[
+                            if (current.reasonLabel.isNotEmpty)
+                              Text(current.reasonLabel),
+                            if (current.cancelledAt case final at?)
+                              Text(formatOrderDate(at)),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   const _Heading('What you get'),
                   if (offer.description.isNotEmpty)
                     Text(
@@ -174,14 +228,15 @@ class _OfferOrder extends StatelessWidget {
                   _Line(label: 'Accepted', value: _day(started)),
                   if (order?.paidAt case final paid?)
                     _Line(label: 'Paid', value: _day(paid)),
-                  _Line(
-                    key: const ValueKey('order-due'),
-                    label: 'Expected delivery',
-                    value: due == null
-                        ? '${offer.deliveryDays} ${offer.deliveryDays == 1 ? 'day' : 'days'} after payment'
-                        : _day(due),
-                    strong: true,
-                  ),
+                  if (_status != OrderStatus.cancelled)
+                    _Line(
+                      key: const ValueKey('order-due'),
+                      label: 'Expected delivery',
+                      value: due == null
+                          ? '${offer.deliveryDays} ${offer.deliveryDays == 1 ? 'day' : 'days'} after payment'
+                          : _day(due),
+                      strong: true,
+                    ),
                   if (order?.deliveredAt case final delivered?)
                     _Line(label: 'Delivered', value: _day(delivered)),
                   if (order != null && order!.revisionsUsed > 0)
@@ -224,7 +279,7 @@ class _OfferOrder extends StatelessWidget {
                         _Line(
                           key: const ValueKey('order-total'),
                           label: 'Total · one payment',
-                          value: offer.priceLabel,
+                          value: order?.formattedPrice ?? offer.priceLabel,
                           strong: true,
                         ),
                       ],
@@ -282,11 +337,14 @@ class _Line extends StatelessWidget {
             ),
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: strong ? FontWeight.w900 : FontWeight.w600,
-            fontSize: strong ? 16 : 13.5,
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontWeight: strong ? FontWeight.w900 : FontWeight.w600,
+              fontSize: strong ? 16 : 13.5,
+            ),
           ),
         ),
       ],

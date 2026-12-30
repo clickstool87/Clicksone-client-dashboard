@@ -9,12 +9,23 @@ import 'package:clicksone_client_dashboard/features/messages/data/chat_attachmen
 /// Sample data for tests only (the dashboard itself always uses the live
 /// Firestore data). Changes stay in memory.
 class DemoClientRepository implements ClientRepository {
-  DemoClientRepository({DateTime? now, this.textActionsEnabled = false})
-    : _now = now ?? DateTime.now() {
+  DemoClientRepository({
+    DateTime? now,
+    this.textActionsEnabled = false,
+    this.enrollInCheckout = false,
+  }) : _now = now ?? DateTime.now() {
     _seed();
   }
 
   final DateTime _now;
+  final bool enrollInCheckout;
+
+  void publishOrder(ServiceOrder order) {
+    _orders.removeWhere((old) => old.id == order.id);
+    _orders.insert(0, order);
+    _changed.add(null);
+  }
+
   @override
   final bool textActionsEnabled;
   final _orders = <ServiceOrder>[];
@@ -219,6 +230,11 @@ class DemoClientRepository implements ClientRepository {
         packageName: 'Custom offer',
         packageDetails: offer.includes.join(', '),
         price: offer.price,
+        currency: offer.currency,
+        paymentFlowVersion: enrollInCheckout ? 1 : null,
+        paymentDueAt: enrollInCheckout
+            ? _now.add(const Duration(days: 4))
+            : null,
         deliveryTime: '${offer.deliveryDays} days',
         requirements: '',
         revisions: offer.revisions,

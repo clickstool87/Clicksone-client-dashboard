@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../payments/money.dart';
+
 /// Where a custom offer stands.
 enum OfferStatus {
   pending('pending', 'Waiting for the client', Color(0xFFFFA62B)),
@@ -96,7 +98,7 @@ class ChatOffer {
   bool canRespond([DateTime? now]) =>
       effectiveStatus(now) == OfferStatus.pending;
 
-  String get priceLabel => currency == 'USD' ? '\$$price' : '$price $currency';
+  String get priceLabel => formatMoney(price, currency);
 
   String get deliveryLabel =>
       '$deliveryDays ${deliveryDays == 1 ? 'day' : 'days'} delivery';

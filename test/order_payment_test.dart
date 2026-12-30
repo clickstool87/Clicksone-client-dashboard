@@ -68,7 +68,7 @@ void main() {
   testWidgets('With a card gateway: cancelled, failed, then processing', (
     tester,
   ) async {
-    final repository = DemoClientRepository();
+    final repository = DemoClientRepository(enrollInCheckout: true);
     final offer = (await repository.offers().first).single;
     await repository.answerOffer(offer, accept: true);
     final gateway = _Cards([
@@ -86,7 +86,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pay \$15'), findsOneWidget);
+    expect(find.text('Pay Now · \$15'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('payment-submit')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Payment cancelled'), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('did not go through'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('payment-submit')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('payment-processing')), findsOneWidget);
     // Only the order itself says it is paid.
     expect(find.byKey(const ValueKey('payment-confirmed')), findsNothing);
