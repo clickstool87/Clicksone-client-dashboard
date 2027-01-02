@@ -5,6 +5,7 @@ import 'package:clicksone_client_dashboard/client/data/client_auth.dart';
 import 'package:clicksone_client_dashboard/client/data/client_models.dart';
 import 'package:clicksone_client_dashboard/client/data/client_repository.dart';
 import 'package:clicksone_client_dashboard/features/messages/data/chat_attachments.dart';
+import 'package:clicksone_client_dashboard/features/profile/models/business_card.dart';
 
 /// Sample data for tests only (the dashboard itself always uses the live
 /// Firestore data). Changes stay in memory.
@@ -340,6 +341,38 @@ class DemoClientRepository implements ClientRepository {
       orderId: notice.orderId,
     );
     _changed.add(null);
+  }
+
+  final _card = StreamController<void>.broadcast();
+  BusinessCard? savedCard;
+  Uint8List? savedPhoto;
+
+  /// What saving the card or picture fails with, for tests.
+  Exception? profileError;
+
+  Stream<T> _watchCard<T>(T Function() read) async* {
+    yield read();
+    yield* _card.stream.map((_) => read());
+  }
+
+  @override
+  Stream<BusinessCard?> businessCard() => _watchCard(() => savedCard);
+
+  @override
+  Stream<Uint8List?> profilePhoto() => _watchCard(() => savedPhoto);
+
+  @override
+  Future<void> saveBusinessCard(BusinessCard card) async {
+    if (profileError case final error?) throw error;
+    savedCard = card;
+    _card.add(null);
+  }
+
+  @override
+  Future<void> saveProfilePhoto(Uint8List? photo) async {
+    if (profileError case final error?) throw error;
+    savedPhoto = photo;
+    _card.add(null);
   }
 
   void _seed() {

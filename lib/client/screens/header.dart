@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../core/icons/app_icons.dart';
 import '../../core/theme/app_colors.dart';
+import '../../features/profile/widgets/profile_avatar.dart';
 import '../data/client_models.dart';
 import 'client_widgets.dart';
 
@@ -20,10 +23,18 @@ class ClientHeader extends StatelessWidget {
     required this.onClearNotices,
     required this.onLogOut,
     this.onToggleTheme,
+    this.photo,
+    this.onBusinessCard,
     super.key,
   });
 
   final ClientUser user;
+
+  /// The profile picture, when the client has one.
+  final Uint8List? photo;
+
+  /// Opens the client's business card; null until it has loaded.
+  final VoidCallback? onBusinessCard;
   final List<ClientService> services;
   final List<ClientNotice> notices;
   final ValueChanged<ClientService> onService;
@@ -171,6 +182,7 @@ class ClientHeader extends StatelessWidget {
             position: PopupMenuPosition.under,
             onSelected: (value) {
               if (value == 'logout') onLogOut();
+              if (value == 'card') onBusinessCard?.call();
             },
             itemBuilder: (context) => [
               PopupMenuItem<String>(
@@ -197,6 +209,18 @@ class ClientHeader extends StatelessWidget {
                 ),
               ),
               const PopupMenuDivider(),
+              if (onBusinessCard != null)
+                const PopupMenuItem<String>(
+                  key: ValueKey('client-business-card'),
+                  value: 'card',
+                  child: Row(
+                    children: [
+                      Icon(AppIcons.businessCard, size: 18),
+                      SizedBox(width: 10),
+                      Text('Business card'),
+                    ],
+                  ),
+                ),
               const PopupMenuItem<String>(
                 key: ValueKey('client-log-out'),
                 value: 'logout',
@@ -211,7 +235,10 @@ class ClientHeader extends StatelessWidget {
             ],
             child: Row(
               children: [
-                InitialsAvatar(user.initials, size: 38),
+                if (photo == null)
+                  InitialsAvatar(user.initials, size: 38)
+                else
+                  ProfileAvatar(name: user.name, photo: photo, size: 38),
                 if (!compact) ...[
                   const SizedBox(width: 8),
                   ConstrainedBox(

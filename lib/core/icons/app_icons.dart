@@ -36,6 +36,19 @@ abstract final class AppIcons {
   static const logout = Icons.logout_rounded;
   static const delete = Icons.delete_outline_rounded;
 
+  // Profile picture and business card.
+  static const camera = Icons.photo_camera_rounded;
+  static const gallery = Icons.photo_library_rounded;
+  static const businessCard = Icons.badge_rounded;
+  static const organization = Icons.business_rounded;
+  static const jobTitle = Icons.work_rounded;
+  static const phone = Icons.call_rounded;
+  static const web = Icons.language_rounded;
+  static const edit = Icons.edit_rounded;
+  static const share = Icons.ios_share_rounded;
+  static const contact = Icons.person_add_alt_1_rounded;
+  static const save = Icons.download_rounded;
+
   // Forms and account.
   static const email = Icons.mail_rounded;
   static const emailOutline = Icons.mail_outline_rounded;

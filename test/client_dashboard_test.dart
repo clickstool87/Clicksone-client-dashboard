@@ -69,10 +69,11 @@ void main() {
     expect(find.text('My orders'), findsOneWidget);
     expect(find.text('Inbox · ClicksOne Team'), findsOneWidget);
     expect(find.text('Hi, Sara'), findsOneWidget);
-    expect(find.text('Your projects at a glance'), findsOneWidget);
-    expect(find.text('Profile strength'), findsOneWidget);
-    // Account, name, first order, first chat: all done for Sara.
-    expect(find.text('4/4'), findsOneWidget);
+    expect(find.text('Business card'), findsOneWidget);
+    expect(find.text('Loyalty points'), findsOneWidget);
+    expect(find.text('Your projects at a glance'), findsNothing);
+    expect(find.text('Profile strength'), findsNothing);
+    expect(find.text('Popular with clients like you'), findsNothing);
     expect(find.text('Need a hand?'), findsNothing);
     // One page: the dashboard itself does not scroll on a computer.
     expect(
@@ -165,7 +166,9 @@ void main() {
     tester,
   ) async {
     await openDashboard(tester);
-    await tester.tap(find.byKey(const ValueKey('popular-website-design')));
+    await tester.tap(find.text('Services'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('menu-service-website-design')));
     await tester.pumpAndSettle();
     expect(find.text('Your specialist: Aksel'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('service-ask')));

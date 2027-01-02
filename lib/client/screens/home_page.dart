@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../features/profile/data/profile_card_controller.dart';
+import '../../features/profile/screens/business_card_dialog.dart';
 import '../data/client_models.dart';
 import '../data/client_repository.dart';
 import '../data/notice_dismissals.dart';
@@ -60,6 +62,8 @@ class _HomePageState extends State<HomePage> {
 
   List<ClientService> _services = fallbackServices;
   bool _ordersLoaded = false;
+  bool _ordersFailed = false;
+  late final ProfileCardController _card;
   String? _chat;
   final _draft = ValueNotifier<String?>(null);
   final _inboxKey = GlobalKey();
@@ -72,6 +76,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _chime = AutomaticChime();
     final repository = widget.repository;
+    _card = ProfileCardController(repository);
     try {
       _noticesClearedThrough = _dismissals.read(repository.userId);
     } on Object {
@@ -90,8 +95,13 @@ class _HomePageState extends State<HomePage> {
           (orders) => setState(() {
             _orders = orders;
             _ordersLoaded = true;
+            _ordersFailed = false;
           }),
-          onError: (Object _) => setState(() => _ordersLoaded = true),
+          onError: (Object _) => setState(() {
+            // Orders already on screen stay, and so do their points.
+            _ordersFailed = !_ordersLoaded;
+            _ordersLoaded = true;
+          }),
         ),
       )
       ..add(
@@ -133,6 +143,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _chime.dispose();
+    _card.dispose();
     _typingClock.cancel();
     for (final subscription in _subscriptions) {
       subscription.cancel();
@@ -311,23 +322,34 @@ class _HomePageState extends State<HomePage> {
     final side = SidePanel(
       user: widget.user,
       orders: _orders,
-      chats: _chats,
-      services: _services,
-      onService: _showService,
+      card: _card,
+      ordersLoaded: _ordersLoaded,
+      ordersFailed: _ordersFailed,
     );
     return Scaffold(
       body: Column(
         children: [
-          ClientHeader(
-            user: widget.user,
-            services: _services,
-            notices: _visibleNotices,
-            onClearNotices: _clearNotices,
-            onService: _showService,
-            onLink: (link) => openLink(link.url),
-            onNotice: _openNotice,
-            onLogOut: widget.onLogOut,
-            onToggleTheme: widget.onToggleTheme,
+          ListenableBuilder(
+            listenable: _card,
+            builder: (context, _) => ClientHeader(
+              user: widget.user,
+              photo: _card.photo,
+              onBusinessCard: _card.ready
+                  ? () => showBusinessCard(
+                      context,
+                      controller: _card,
+                      user: widget.user,
+                    )
+                  : null,
+              services: _services,
+              notices: _visibleNotices,
+              onClearNotices: _clearNotices,
+              onService: _showService,
+              onLink: (link) => openLink(link.url),
+              onNotice: _openNotice,
+              onLogOut: widget.onLogOut,
+              onToggleTheme: widget.onToggleTheme,
+            ),
           ),
           Expanded(
             child: wide

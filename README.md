@@ -19,8 +19,10 @@ team's replies and offers show here straight away.
   emoji and reactions. Files are limited to 5 MB each. The team's custom offers
   show as cards with Accept and
   Decline. The first message starts the chat if there is none yet.
-- **Side panel**: a welcome, the client's numbers (active orders, invested so
-  far, completed, unread messages), popular services and a help card.
+- **Business card, profile picture and loyalty points** (side panel): the same
+  card and picture as in the mobile app, live in both. The card can be turned,
+  edited, scanned (QR code) and saved as an image or contact file. Ten completed
+  orders make the next one free.
 
 ## Logging in
 
@@ -38,7 +40,12 @@ flutter run -d chrome --dart-define-from-file=client_web.json
 This is **live production data**. Open it on `localhost`, not `127.0.0.1`:
 only `localhost` is an authorized Firebase sign-in domain. Without
 `client_web.json` the dashboard shows an error page; there is no demo mode.
-The tests use sample data in `test/support/demo_data.dart`.
+The tests use sample data in `test/support/demo_data.dart`. To look at the
+dashboard with that sample data, without Firebase:
+
+```
+flutter run -d chrome -t test/support/local_preview.dart
+```
 
 ## Test
 
@@ -66,6 +73,9 @@ domains, or logging in does not work there.
   (`frontend/firestore.rules`). They already allow everything this dashboard
   does: a client reads only their own orders, chats, offers and
   notifications, writes their own messages, and answers their own open offers.
+- The business card and picture are in `users/{uid}/profileCard/design` and
+  `.../photo`. Their rules are in the same file and must be deployed before
+  clients can save a card, here or in the app.
 
 ## Still to confirm
 

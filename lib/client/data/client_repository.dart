@@ -6,6 +6,7 @@ import '../../features/messages/data/chat_attachments.dart';
 import '../../features/orders/data/offer_orders.dart';
 import '../../features/orders/data/order_reviews.dart';
 import '../../features/orders/models/order_revision.dart' show watchRevisions;
+import '../../features/profile/models/business_card.dart';
 import 'client_models.dart';
 
 /// Everything the client dashboard reads and changes, on the same Firestore
@@ -72,6 +73,17 @@ abstract class ClientRepository {
   Stream<List<OrderRevision>> revisions(String orderId);
 
   Future<void> markNoticeRead(ClientNotice notice);
+
+  /// The client's business card, or null when there is none yet. The mobile
+  /// app uses the same card.
+  Stream<BusinessCard?> businessCard();
+  Future<void> saveBusinessCard(BusinessCard card);
+
+  /// The client's profile picture (a small JPEG), or null.
+  Stream<Uint8List?> profilePhoto();
+
+  /// Null removes the picture.
+  Future<void> saveProfilePhoto(Uint8List? photo);
 
   /// The signed-in client's id.
   String get userId;
@@ -432,4 +444,46 @@ class FirestoreClientRepository implements ClientRepository {
       .collection('notifications')
       .doc(notice.id)
       .update({'read': true});
+
+  /// `users/{uid}/profileCard/design` and `.../photo`, as in the mobile app.
+  DocumentReference<Map<String, dynamic>> _profileCard(String part) =>
+      db.collection('users').doc(userId).collection('profileCard').doc(part);
+
+  static const _saveTime = Duration(seconds: 15);
+
+  /// "Nothing there" only counts when the server says so: without internet
+  /// the browser also reports a document it has not seen as missing.
+  Stream<Map<String, dynamic>?> _watchProfileCard(String part) =>
+      _profileCard(part)
+          .snapshots(includeMetadataChanges: true)
+          .where((doc) => doc.exists || !doc.metadata.isFromCache)
+          .map((doc) => doc.data());
+
+  @override
+  Stream<BusinessCard?> businessCard() => _watchProfileCard(
+    'design',
+  ).map((data) => data == null ? null : BusinessCard.fromJson(data));
+
+  @override
+  Future<void> saveBusinessCard(BusinessCard card) => _profileCard('design')
+      .set({...card.toJson(), 'updatedAt': FieldValue.serverTimestamp()})
+      .timeout(_saveTime);
+
+  @override
+  Stream<Uint8List?> profilePhoto() => _watchProfileCard('photo').map((data) {
+    final bytes = data?['data'];
+    return bytes is Blob ? bytes.bytes : null;
+  });
+
+  @override
+  Future<void> saveProfilePhoto(Uint8List? photo) {
+    final doc = _profileCard('photo');
+    final write = photo == null
+        ? doc.delete()
+        : doc.set({
+            'data': Blob(photo),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+    return write.timeout(_saveTime);
+  }
 }
